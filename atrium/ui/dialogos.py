@@ -40,23 +40,6 @@ def pedir_carpeta(root, inicial: Optional[str] = None) -> Optional[str]:
     return filedialog.askdirectory(parent=root, initialdir=inicial or None, mustexist=True) or None
 
 
-def confirmar_cerrar_sin_guardar(root, nombre: str) -> str:
-    """Devuelve 'guardar', 'descartar' o 'cancelar'."""
-    if messagebox is None or root is None:
-        return "cancelar"
-    respuesta = messagebox.askyesnocancel(
-        "Cambios sin guardar",
-        "El archivo '%s' tiene cambios sin guardar.\n\nSí: guardar y cerrar.\nNo: descartar cambios.\nCancelar: volver." % nombre,
-        parent=root,
-        icon=messagebox.WARNING,
-    )
-    if respuesta is True:
-        return "guardar"
-    if respuesta is False:
-        return "descartar"
-    return "cancelar"
-
-
 def conflicto_externo(root, nombre: str, borrado: bool = False) -> str:
     """Devuelve 'disco', 'mio' o 'cancelar'."""
     if messagebox is None or root is None:
@@ -84,18 +67,26 @@ def conflicto_externo(root, nombre: str, borrado: bool = False) -> str:
     return "cancelar"
 
 
-def fallo_guardado(root, nombre: str, detalle: str) -> str:
-    """Devuelve 'reintentar', 'descartar' o 'cancelar'."""
+def fallo_guardado(root, nombre: str, detalle: str,
+                   permitir_descartar: bool = False) -> str:
+    """Devuelve 'reintentar' o 'cancelar'; al cerrar también puede devolver 'descartar'."""
     if messagebox is None or root is None:
+        return "cancelar"
+    if permitir_descartar:
+        mensaje = (
+            "No se pudo guardar '%s'.\n%s\n\n"
+            "Sí: reintentar.\nNo: descartar cambios y cerrar.\nCancelar: no cerrar." % (nombre, detalle)
+        )
+        respuesta = messagebox.askyesnocancel("No se pudo guardar", mensaje,
+                                              parent=root, icon=messagebox.ERROR)
+        if respuesta is True:
+            return "reintentar"
+        if respuesta is False:
+            return "descartar"
         return "cancelar"
     mensaje = (
         "No se pudo guardar '%s'.\n%s\n\n"
-        "Sí: reintentar.\nNo: descartar cambios y cerrar.\nCancelar: no cerrar." % (nombre, detalle)
+        "Sí: reintentar.\nNo: cancelar." % (nombre, detalle)
     )
-    respuesta = messagebox.askyesnocancel("No se pudo guardar", mensaje,
-                                          parent=root, icon=messagebox.ERROR)
-    if respuesta is True:
-        return "reintentar"
-    if respuesta is False:
-        return "descartar"
-    return "cancelar"
+    return "reintentar" if messagebox.askyesno(
+        "No se pudo guardar", mensaje, parent=root, icon=messagebox.ERROR) else "cancelar"

@@ -53,9 +53,9 @@ class Explorador:
         except Exception as e:
             logging.debug("Error de interfaz registrado: %s", e)
 
-    def mostrar(self, raiz: str) -> None:
+    def mostrar(self, raiz: str, entradas: Optional[List[dict]] = None) -> None:
         self.raiz = raiz
-        self.refrescar()
+        self.refrescar(entradas=entradas)
 
     def vaciar(self) -> None:
         self.raiz = None
@@ -65,7 +65,7 @@ class Explorador:
             self.arbol.delete(item)
         self.estado.configure(text="Sin carpeta abierta.")
 
-    def refrescar(self) -> None:
+    def refrescar(self, entradas: Optional[List[dict]] = None) -> None:
         for item in self.arbol.get_children():
             self.arbol.delete(item)
         self._nodos.clear()
@@ -76,7 +76,8 @@ class Explorador:
         self.estado.configure(text="Cargando...")
         self.marco.update_idletasks()
         try:
-            entradas = proyecto.listar_arbol(self.raiz)
+            if entradas is None:
+                entradas = proyecto.listar_arbol(self.raiz)
         except Exception:
             logging.exception("No se pudo listar el proyecto")
             self.estado.configure(text="No se pudo cargar la carpeta.")

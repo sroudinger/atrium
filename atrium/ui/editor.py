@@ -65,7 +65,8 @@ class EditorArchivo:
 
     def __init__(self, master, archivo: dict,
                  al_cambiar_estado: Optional[Callable[[str], None]] = None,
-                 restringido: bool = False):
+                 restringido: bool = False,
+                 al_atajo: Optional[Callable[[str], object]] = None):
         self.archivo = archivo
         self.ruta_rel = str(archivo.get("ruta_rel", ""))
         self.modo = str(archivo.get("modo", "texto"))
@@ -77,6 +78,7 @@ class EditorArchivo:
         self.permisos = archivo.get("permisos")
         self.sucio = False
         self._al_cambiar_estado = al_cambiar_estado
+        self._al_atajo = al_atajo
         self._bloquear_evento = False
 
         self.marco = tk.Frame(master, bg=tema.FONDO)
@@ -120,11 +122,24 @@ class EditorArchivo:
                 self._etiqueta_estado.configure(text=motivo)
             else:
                 self._etiqueta_estado.configure(text=os.path.basename(self.ruta_rel))
+        self._instalar_atajos()
         self.texto.bind("<<Modified>>", self._al_modificado)
         self.texto.bind("<Configure>", lambda _e: self.numeros.programar())
         self.texto.bind("<KeyRelease>", lambda _e: self.numeros.programar())
         self.texto.bind("<ButtonRelease-1>", lambda _e: self.numeros.programar())
         self.numeros.programar()
+
+    def _instalar_atajos(self) -> None:
+        # El enlace en el widget corre antes que el de clase Text (Ctrl+O inserta \n)
+        # y devuelve "break" para que bind_all no ejecute la acción dos veces.
+        for letra in ("o", "O", "s", "S", "a", "A", "w", "W"):
+            self.texto.bind("<Control-%s>" % letra,
+                            lambda _e, l=letra.lower(): self._al_atajo(l))
+
+    def _al_atajo(self, tecla: str):
+        if self._al_atajo is not None:
+            self._al_atajo(tecla)
+        return "break"
 
     def _mostrar_mensaje(self, mensaje: str) -> None:
         self.texto.insert("1.0", mensaje)
@@ -230,6 +245,7 @@ class EditorArchivo:
                 self._etiqueta_estado.configure(text=motivo)
             else:
                 self._etiqueta_estado.configure(text=os.path.basename(self.ruta_rel))
+        self._instalar_atajos()
         self.texto.bind("<<Modified>>", self._al_modificado)
         self.texto.bind("<Configure>", lambda _e: self.numeros.programar())
         self.texto.bind("<KeyRelease>", lambda _e: self.numeros.programar())

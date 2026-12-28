@@ -238,3 +238,20 @@ def test_listar_arbol_orden_exclusiones_y_limite(tmp_path):
     for ruta_rel in rutas_vistas:
         assert rutas.resolver(str(tmp_path), ruta_rel)
     assert len(proyecto.listar_arbol(str(tmp_path), limite=2)) == 2
+
+
+def test_listar_arbol_no_oculta_dotfiles_fuera_de_excluidos(tmp_path):
+    (tmp_path / ".editorconfig").write_text("root=true\n", encoding="utf-8")
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "workflow.yml").write_text("name: ci\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")  # excluido por rutas.EXCLUIDOS
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("x", encoding="utf-8")
+
+    rutas_vistas = [e["ruta"] for e in proyecto.listar_arbol(str(tmp_path))]
+    assert ".editorconfig" in rutas_vistas
+    assert ".github" in rutas_vistas
+    assert ".github/workflow.yml" in rutas_vistas
+    assert ".env" not in rutas_vistas
+    assert ".git" not in rutas_vistas
+    assert ".git/config" not in rutas_vistas

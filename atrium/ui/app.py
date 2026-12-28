@@ -27,8 +27,11 @@ class App:
         self._dialogos = fabrica_dialogos or {}
         self._entrada = queue.Queue()
         self._after_bombeo = None
+        self._bombeo_activo = False
         self._after_guardado = {}  # type: Dict[str, str]
         self._deadline_guardado = {}  # type: Dict[str, float]
+        self._autoguardado_pausado = set()
+        self._dialogo_guardado_activo = False
         self._editores = {}  # type: Dict[str, editor_ui.EditorArchivo]
         self._cerrando = False
         self.root = None  # type: Optional[tk.Tk]
@@ -49,14 +52,13 @@ class App:
     def _pedir_carpeta(self) -> Optional[str]:
         return self._dlg("pedir_carpeta", dialogos.pedir_carpeta)(self.root, self.raiz_proyecto)
 
-    def _confirmar_cerrar_sin_guardar(self, nombre: str) -> str:
-        return self._dlg("confirmar_cerrar_sin_guardar", dialogos.confirmar_cerrar_sin_guardar)(self.root, nombre)
-
     def _conflicto_externo(self, nombre: str, borrado: bool = False) -> str:
         return self._dlg("conflicto_externo", dialogos.conflicto_externo)(self.root, nombre, borrado=borrado)
 
-    def _fallo_guardado(self, nombre: str, detalle: str) -> str:
-        return self._dlg("fallo_guardado", dialogos.fallo_guardado)(self.root, nombre, detalle)
+    def _fallo_guardado(self, nombre: str, detalle: str,
+                        permitir_descartar: bool = False) -> str:
+        return self._dlg("fallo_guardado", dialogos.fallo_guardado)(
+            self.root, nombre, detalle, permitir_descartar=permitir_descartar)
 
     def ejecutar(self) -> int:
         try:
@@ -190,8 +192,12 @@ class App:
         self.lbl_mensaje = tk.Label(barra_inf, text="Listo.", bg=tema.ELEVADO,
                                     fg=tema.ATENUADO, font=tema.fuente_ui())
         self.lbl_mensaje.pack(side="left", padx=8)
+        self.lbl_autoguardado = tk.Label(barra_inf, text="", bg=tema.ELEVADO,
+                                         fg=tema.AVISO, font=tema.fuente_ui())
+        self.lbl_autoguardado.pack(side="right", padx=8)
 
         self._configurar_atajos()
+        self._bombeo_activo = True
 
     def _boton_icono(self, master, texto: str, comando, habilitado: bool) -> None:
         b = tk.Button(master, text=texto, bg=tema.LATERAL, fg=tema.TEXTO if habilitado else tema.ATENUADO,
@@ -242,6 +248,19 @@ class App:
             self._editores[ruta].seleccionar_todo()
         return "break"
 
+    def _ejecutar_atajo_widget(self, tecla: str) -> str:
+        if tecla == "o":
+            self.abrir_carpeta_dialogo()
+        elif tecla == "s":
+            self.guardar_actual()
+        elif tecla == "a":
+            self._atajo_seleccionar_todo()
+        elif tecla == "w":
+            ruta = self.pestanas.actual()
+            if ruta:
+                self.al_cerrar_pestana(ruta)
+        return "break"
+
     def _estado(self, texto: str) -> None:
         try:
             self.lbl_mensaje.configure(text=texto)
@@ -280,24 +299,45 @@ class App:
             self._mostrar_error("No se puede abrir la carpeta", str(e))
             self._estado("No se abrió la carpeta.")
             return False
-        # Cambiar de proyecto: cerrar pestañas con reglas de guardado.
-        if self.raiz_proyecto and os.path.realpath(self.raiz_proyecto) != os.path.realpath(validada):
-            if not self._cerrar_todas_las_pestanas():
-                self._estado("Cambio de carpeta cancelado.")
-                return False
-        elif self.raiz_proyecto is None and self._editores:
-            if not self._cerrar_todas_las_pestanas():
-                return False
-        self.raiz_proyecto = validada
-        self.lbl_proyecto.configure(text=os.path.basename(validada))
+        # Cargar el árbol ANTES de cerrar pestañas; si falla, no cambia nada.
         self._estado("Cargando...")
         try:
-            self.explorador.mostrar(validada)
+            self.explorador.estado.configure(text="Cargando...")
+            self.root.update_idletasks()
         except Exception as e:
+            logging.debug("Error de interfaz registrado: %s", e)
+        try:
+            entradas = proyecto.listar_arbol(validada)
+        except Exception:
             logging.exception("No se pudo cargar el proyecto")
             self._mostrar_error("No se pudo abrir la carpeta", "No se pudo cargar la carpeta seleccionada.")
             self._estado("Error al cargar la carpeta.")
             return False
+        # Cambiar de proyecto: cerrar pestañas con reglas de guardado.
+        anterior = self.raiz_proyecto
+        if anterior and os.path.realpath(anterior) != os.path.realpath(validada):
+            if not self._cerrar_todas_las_pestanas():
+                self._estado("Cambio de carpeta cancelado.")
+                return False
+        elif anterior is None and self._editores:
+            if not self._cerrar_todas_las_pestanas():
+                return False
+        try:
+            self.explorador.mostrar(validada, entradas=entradas)
+        except Exception:
+            logging.exception("No se pudo mostrar el árbol del proyecto")
+            try:
+                if anterior:
+                    self.explorador.mostrar(anterior)
+                else:
+                    self.explorador.vaciar()
+            except Exception as e:
+                logging.debug("Error de interfaz registrado: %s", e)
+            self._mostrar_error("No se pudo abrir la carpeta", "No se pudo cargar la carpeta seleccionada.")
+            self._estado("Error al cargar la carpeta.")
+            return False
+        self.raiz_proyecto = validada
+        self.lbl_proyecto.configure(text=os.path.basename(validada))
         self._estado("Carpeta abierta.")
         return True
 
@@ -367,7 +407,8 @@ class App:
             return
         ed = editor_ui.EditorArchivo(self.contenedor_editor, archivo,
                                      al_cambiar_estado=self._al_editor_cambio,
-                                     restringido=False)
+                                     restringido=False,
+                                     al_atajo=self._ejecutar_atajo_widget)
         self._editores[ruta_rel] = ed
         self._estado_vacio.pack_forget()
         self.pestanas.abrir(ruta_rel, os.path.basename(ruta_rel))
@@ -387,7 +428,28 @@ class App:
         else:
             self._cancelar_guardado(ruta_rel)
 
+    def _pausar_autoguardado(self, ruta_rel: str) -> None:
+        self._autoguardado_pausado.add(ruta_rel)
+        self._cancelar_guardado(ruta_rel)
+        self._actualizar_autoguardado()
+
+    def _actualizar_autoguardado(self) -> None:
+        try:
+            texto = "Autoguardado pausado" if self._autoguardado_pausado else ""
+            self.lbl_autoguardado.configure(text=texto)
+        except Exception as e:
+            logging.debug("Error de interfaz registrado: %s", e)
+
+    def _con_dialogo_guardado(self, funcion):
+        self._dialogo_guardado_activo = True
+        try:
+            return funcion()
+        finally:
+            self._dialogo_guardado_activo = False
+
     def _programar_guardado(self, ruta_rel: str) -> None:
+        if ruta_rel in self._autoguardado_pausado or self._dialogo_guardado_activo:
+            return
         ahora = self._ahora_ms()
         if ruta_rel not in self._deadline_guardado:
             self._deadline_guardado[ruta_rel] = ahora + 5000
@@ -437,7 +499,8 @@ class App:
             return False
         return self.guardar_editor(ruta, interactivo=True)
 
-    def guardar_editor(self, ruta_rel: str, interactivo: bool = True) -> bool:
+    def guardar_editor(self, ruta_rel: str, interactivo: bool = True,
+                       al_cerrar: bool = False) -> bool:
         ed = self._editores.get(ruta_rel)
         if not ed or not ed.puede_guardar():
             if interactivo:
@@ -449,23 +512,40 @@ class App:
             return True
         if not self.raiz_proyecto:
             return False
+        if self._dialogo_guardado_activo:
+            # Nunca dos diálogos de guardado a la vez (p. ej. dos autoguardados).
+            if not interactivo:
+                self._pausar_autoguardado(ruta_rel)
+            return False
+
+        def _guardado_exitoso(resultado):
+            ed.marcar_limpio(mtime_ns=resultado["mtime_ns"], tamano=resultado["tamano"])
+            self._cancelar_guardado(ruta_rel)
+            self._autoguardado_pausado.discard(ruta_rel)
+            self._actualizar_autoguardado()
+            self.pestanas.marcar_sucia(ruta_rel, False)
+            self._actualizar_titulo()
+            self._estado("Guardado: %s" % ruta_rel)
+            return True
+
+        def _preguntar_conflicto(borrado=False):
+            return self._con_dialogo_guardado(
+                lambda: self._conflicto_externo(os.path.basename(ruta_rel), borrado=borrado))
+
+        def _mostrar_fallo(titulo, detalle):
+            return self._con_dialogo_guardado(
+                lambda: self._mostrar_error(titulo, detalle))
+
         while True:
             try:
                 resultado = proyecto.guardar_archivo(
                     self.raiz_proyecto, ruta_rel, ed.texto_actual(), ed.bom, ed.eol,
                     ed.mtime_ns, ed.tamano, permisos=ed.permisos, forzar=False)
-                ed.marcar_limpio(mtime_ns=resultado["mtime_ns"], tamano=resultado["tamano"])
-                self._cancelar_guardado(ruta_rel)
-                self.pestanas.marcar_sucia(ruta_rel, False)
-                self._actualizar_titulo()
-                self._estado("Guardado: %s" % ruta_rel)
-                return True
+                return _guardado_exitoso(resultado)
             except proyecto.ConflictoExterno as conflicto:
-                if not interactivo:
-                    # En auto-guardado mostramos diálogo para no pisar cambios.
-                    pass
-                opcion = self._conflicto_externo(os.path.basename(ruta_rel), borrado=conflicto.borrado)
+                opcion = _preguntar_conflicto(conflicto.borrado)
                 if opcion == "cancelar":
+                    self._pausar_autoguardado(ruta_rel)
                     self._estado("Guardado cancelado.")
                     return False
                 if opcion == "disco":
@@ -474,14 +554,17 @@ class App:
                         ed.aplicar_recarga(archivo)
                         self.pestanas.marcar_sucia(ruta_rel, False)
                         self._cancelar_guardado(ruta_rel)
+                        self._autoguardado_pausado.discard(ruta_rel)
+                        self._actualizar_autoguardado()
                         self._actualizar_titulo()
                         self._refrescar_editor_actual(ruta_rel)
-                        self._mostrar_aviso("Cambios descartados",
-                                            "Se descartaron los cambios locales y se recargó el archivo del disco.")
+                        self._con_dialogo_guardado(lambda: self._mostrar_aviso(
+                            "Cambios descartados",
+                            "Se descartaron los cambios locales y se recargó el archivo del disco."))
                         self._estado("Se recargó el archivo del disco.")
                     except Exception as e:
                         logging.exception("No se pudo recargar el archivo %s", ruta_rel)
-                        self._mostrar_error("No se pudo recargar", str(e))
+                        _mostrar_fallo("No se pudo recargar", str(e))
                     return False
                 if opcion == "mio":
                     # Comprobar otra vez el mtime o la existencia antes de sobrescribir.
@@ -489,8 +572,9 @@ class App:
                         ruta_abs = rutas.resolver(self.raiz_proyecto, ruta_rel)
                         if not os.path.exists(ruta_abs):
                             if not conflicto.borrado:
-                                opcion_borrado = self._conflicto_externo(os.path.basename(ruta_rel), borrado=True)
+                                opcion_borrado = _preguntar_conflicto(borrado=True)
                                 if opcion_borrado != "mio":
+                                    self._pausar_autoguardado(ruta_rel)
                                     self._estado("Guardado cancelado.")
                                     return False
                         else:
@@ -506,32 +590,34 @@ class App:
                         resultado = proyecto.guardar_archivo(
                             self.raiz_proyecto, ruta_rel, ed.texto_actual(), ed.bom, ed.eol,
                             ed.mtime_ns, ed.tamano, permisos=ed.permisos, forzar=True)
-                        ed.marcar_limpio(mtime_ns=resultado["mtime_ns"], tamano=resultado["tamano"])
-                        self._cancelar_guardado(ruta_rel)
-                        self.pestanas.marcar_sucia(ruta_rel, False)
-                        self._actualizar_titulo()
-                        self._estado("Guardado: %s" % ruta_rel)
-                        return True
+                        return _guardado_exitoso(resultado)
                     except Exception as e:
                         logging.exception("No se pudo guardar el archivo %s", ruta_rel)
-                        self._mostrar_error("No se pudo guardar", str(e))
+                        self._pausar_autoguardado(ruta_rel)
+                        _mostrar_fallo("No se pudo guardar", str(e))
                         return False
             except Exception as e:
                 logging.exception("No se pudo guardar el archivo %s", ruta_rel)
                 if not interactivo:
+                    self._pausar_autoguardado(ruta_rel)
                     self._estado("No se pudo guardar: %s" % ruta_rel)
-                    self._mostrar_error("No se pudo guardar", str(e))
+                    _mostrar_fallo("No se pudo guardar", str(e))
                     return False
-                opcion = self._fallo_guardado(os.path.basename(ruta_rel), str(e))
+                opcion = self._con_dialogo_guardado(
+                    lambda: self._fallo_guardado(os.path.basename(ruta_rel), str(e),
+                                                 permitir_descartar=al_cerrar))
                 if opcion == "reintentar":
                     continue
-                if opcion == "descartar":
+                if opcion == "descartar" and al_cerrar:
                     ed.sucio = False
                     self._cancelar_guardado(ruta_rel)
+                    self._autoguardado_pausado.discard(ruta_rel)
+                    self._actualizar_autoguardado()
                     self.pestanas.marcar_sucia(ruta_rel, False)
                     self._actualizar_titulo()
                     self._estado("Cambios descartados: %s" % ruta_rel)
-                    return "descartado"
+                    return True
+                self._pausar_autoguardado(ruta_rel)
                 self._estado("Guardado cancelado.")
                 return False
 
@@ -558,16 +644,8 @@ class App:
             self.pestanas.cerrar(ruta_rel)
             return True
         if ed.sucio and ed.puede_guardar():
-            decision = self._confirmar_cerrar_sin_guardar(os.path.basename(ruta_rel))
-            if decision == "cancelar":
+            if not self.guardar_editor(ruta_rel, interactivo=True, al_cerrar=True):
                 return False
-            if decision == "guardar":
-                resultado = self.guardar_editor(ruta_rel, interactivo=True)
-                if resultado == "descartado":
-                    pass  # cae a cerrar abajo
-                elif not resultado:
-                    return False
-            # descartar: continuar a cerrar sin guardar
         self._cancelar_guardado(ruta_rel)
         ed.destruir()
         ed.marco.destroy()
@@ -600,6 +678,7 @@ class App:
             logging.exception("Error al cerrar la ventana")
 
     def _cancelar_bombeo(self) -> None:
+        self._bombeo_activo = False
         if self._after_bombeo is not None:
             try:
                 self.root.after_cancel(self._after_bombeo)
@@ -634,7 +713,7 @@ class App:
             logging.exception("Error al procesar eventos de la cola")
             pendiente = not self._entrada.empty()
         finally:
-            if self.root is not None and not self._cerrando:
+            if self.root is not None and self._bombeo_activo:
                 if pendiente:
                     espera = 1
                 elif self._hay_sala_o_conexion():

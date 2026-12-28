@@ -89,7 +89,7 @@ def _es_temporal(nombre: str) -> bool:
 
 
 def _nombre_visible(nombre: str, padre_rel: str) -> bool:
-    if not nombre or nombre.startswith("."):
+    if not nombre:
         return False
     inferior = nombre.lower()
     if inferior in rutas.EXCLUIDOS:
@@ -409,6 +409,10 @@ def guardar_archivo(raiz: str, ruta_rel: str, texto: str, bom: str, eol: str,
     if os.path.isfile(ruta_abs) and clasificar_archivo(ruta_abs) != "texto":
         raise ErrorProyecto("El archivo '%s' no es editable." % ruta_rel)
     datos = ((bom or "").encode("utf-8")) + _aplicar_eol(texto, eol).encode("utf-8")
+    if len(datos) > MAX_TEXTO:
+        raise ErrorProyecto(
+            "El archivo '%s' supera el límite de %d bytes (contando BOM y saltos de línea); "
+            "reduce el texto antes de guardar." % (ruta_rel, MAX_TEXTO))
     guardar_atomico_bytes(ruta_abs, datos, permisos=permisos)
     st_nuevo = os.stat(ruta_abs)
     return {"mtime_ns": st_nuevo.st_mtime_ns, "tamano": st_nuevo.st_size}

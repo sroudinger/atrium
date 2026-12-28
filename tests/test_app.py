@@ -17,14 +17,17 @@ class DobleDialogos:
         self.llamadas = []
         self.respuestas = {
             "pedir_carpeta": None,
-            "confirmar_cerrar_sin_guardar": "cancelar",
             "conflicto_externo": "cancelar",
             "fallo_guardado": "cancelar",
         }
         self.al_conflicto = None
+        self.al_fallo = None
+        self.al_error = None
 
     def mostrar_error(self, root, titulo, mensaje):
         self.llamadas.append(("error", titulo, mensaje))
+        if self.al_error:
+            self.al_error(titulo, mensaje)
 
     def mostrar_info(self, root, titulo, mensaje):
         self.llamadas.append(("info", titulo, mensaje))
@@ -36,10 +39,6 @@ class DobleDialogos:
         self.llamadas.append(("pedir_carpeta", inicial))
         return self.respuestas["pedir_carpeta"]
 
-    def confirmar_cerrar_sin_guardar(self, root, nombre):
-        self.llamadas.append(("confirmar_cerrar_sin_guardar", nombre))
-        return self.respuestas["confirmar_cerrar_sin_guardar"]
-
     def conflicto_externo(self, root, nombre, borrado=False):
         self.llamadas.append(("conflicto_externo", nombre, borrado))
         if self.al_conflicto:
@@ -49,14 +48,17 @@ class DobleDialogos:
             return respuesta.pop(0) if len(respuesta) > 1 else respuesta[0]
         return respuesta
 
-    def fallo_guardado(self, root, nombre, detalle):
-        self.llamadas.append(("fallo_guardado", nombre, detalle))
+    def fallo_guardado(self, root, nombre, detalle, permitir_descartar=False):
+        self.llamadas.append(("fallo_guardado", nombre, detalle, permitir_descartar))
+        if self.al_fallo:
+            self.al_fallo(nombre, detalle)
         return self.respuestas["fallo_guardado"]
 
     def como_diccionario(self):
-        return {k: getattr(self, k) for k in (
-            "mostrar_error", "mostrar_info", "mostrar_aviso", "pedir_carpeta",
-            "confirmar_cerrar_sin_guardar", "conflicto_externo", "fallo_guardado")}
+        # Llamada dinámica para que los tests puedan envolver métodos.
+        return {k: (lambda k=k, **kw: lambda *a, **kw2: getattr(self, k)(*a, **kw2))()
+                for k in ("mostrar_error", "mostrar_info", "mostrar_aviso", "pedir_carpeta",
+                          "conflicto_externo", "fallo_guardado")}
 
 
 @pytest.fixture
@@ -74,9 +76,10 @@ def app(tmp_path):
     for ident in list(aplicacion._after_guardado):
         aplicacion._cancelar_guardado(ident)
     try:
-        aplicacion.root.destroy()
-    except Exception:
-        pass
+        if aplicacion.root is not None:
+            aplicacion.root.destroy()
+    except tk.TclError as e:
+        logging.debug("Error de interfaz registrado al destruir la ventana de prueba: %s", e)
 
 
 def _proyecto(tmp_path, nombre="proy"):
@@ -167,7 +170,9 @@ def test_ctrl_o_y_limite_de_pestanas_y_boton_cerrar(app):
     assert aplicacion.pestanas.tiene(actual) is False
 
 
-def test_cerrar_pestana_sucia_cancelar_guardar_y_descartar(app):
+def test_cerrar_pestana_sucia_guarda_sin_preguntar(app):
+    # Contradice el comportamiento anterior de preguntar guardar/descartar/cancelar.
+    # Punto 5: cerrar pestaña guarda sin preguntar; solo diálogo si falla o conflicto.
     aplicacion, doble, tmp = app
     proy = _proyecto(tmp)
     ruta = proy / "a.py"
@@ -177,22 +182,10 @@ def test_cerrar_pestana_sucia_cancelar_guardar_y_descartar(app):
     ed = aplicacion._editores["a.py"]
     ed.texto.insert("end", "dos\n")
 
-    doble.respuestas["confirmar_cerrar_sin_guardar"] = "cancelar"
-    aplicacion.al_cerrar_pestana("a.py")
-    assert aplicacion.pestanas.tiene("a.py")
-    assert ruta.read_text(encoding="utf-8") == "uno\n"
-
-    doble.respuestas["confirmar_cerrar_sin_guardar"] = "guardar"
     aplicacion.al_cerrar_pestana("a.py")
     assert not aplicacion.pestanas.tiene("a.py")
     assert ruta.read_text(encoding="utf-8") == "uno\ndos\n"
-
-    aplicacion.abrir_archivo("a.py")
-    aplicacion._editores["a.py"].texto.insert("end", "tres\n")
-    doble.respuestas["confirmar_cerrar_sin_guardar"] = "descartar"
-    aplicacion.al_cerrar_pestana("a.py")
-    assert not aplicacion.pestanas.tiene("a.py")
-    assert ruta.read_text(encoding="utf-8") == "uno\ndos\n"
+    # No se pregunta al cerrar: el guardado es automático (punto 5).
 
 
 def test_fallo_al_guardar_ofrece_reintentar_descartar_cancelar(app, monkeypatch):
@@ -215,7 +208,6 @@ def test_fallo_al_guardar_ofrece_reintentar_descartar_cancelar(app, monkeypatch)
     monkeypatch.setattr(proyecto.os, "replace", falla)
     monkeypatch.setattr(proyecto.time, "sleep", lambda s: None)
 
-    doble.respuestas["confirmar_cerrar_sin_guardar"] = "guardar"
     doble.respuestas["fallo_guardado"] = "cancelar"
     aplicacion.al_cerrar_pestana("a.py")
     assert aplicacion.pestanas.tiene("a.py")
@@ -332,7 +324,9 @@ def test_no_editables_no_se_guardan_e_imagen_muestra_pendiente(app):
     assert "Vista de imagen pendiente." in textos
 
 
-def test_carpeta_invalida_mantiene_proyecto_y_cambio_de_carpeta_guarda(app):
+def test_carpeta_invalida_mantiene_proyecto_y_cambio_de_carpeta_guarda(app, monkeypatch):
+    # Punto 5: al cambiar de proyecto las pestañas sucias se guardan sin preguntar.
+    # Si el guardado falla/cancela, el cambio de carpeta se cancela (no se pierde estado).
     aplicacion, doble, tmp = app
     proy1 = _proyecto(tmp, "proy1")
     proy2 = _proyecto(tmp, "proy2")
@@ -349,11 +343,20 @@ def test_carpeta_invalida_mantiene_proyecto_y_cambio_de_carpeta_guarda(app):
         assert aplicacion.raiz_proyecto == str(proy1)
         assert aplicacion.pestanas.tiene("a.py")
 
-    doble.respuestas["confirmar_cerrar_sin_guardar"] = "cancelar"
+    real_replace = proyecto.os.replace
+
+    def falla(o, d):
+        raise PermissionError("en uso")
+
+    monkeypatch.setattr(proyecto.os, "replace", falla)
+    monkeypatch.setattr(proyecto.time, "sleep", lambda s: None)
+    doble.respuestas["fallo_guardado"] = "cancelar"
     assert aplicacion.abrir_carpeta(str(proy2)) is False
     assert aplicacion.raiz_proyecto == str(proy1)
+    assert aplicacion.pestanas.tiene("a.py")
+    assert (proy1 / "a.py").read_text(encoding="utf-8") == "uno\n"
 
-    doble.respuestas["confirmar_cerrar_sin_guardar"] = "guardar"
+    monkeypatch.setattr(proyecto.os, "replace", real_replace)
     assert aplicacion.abrir_carpeta(str(proy2)) is True
     assert aplicacion.raiz_proyecto == str(proy2)
     assert (proy1 / "a.py").read_text(encoding="utf-8") == "uno\ncambio\n"
@@ -386,7 +389,6 @@ def test_cerrar_ventana_guarda_pendientes_y_no_cierra_si_falla(app, monkeypatch)
     assert ruta.read_text(encoding="utf-8") == "uno\n"
 
     activo["si"] = False
-    doble.respuestas["confirmar_cerrar_sin_guardar"] = "guardar"
     doble.respuestas["fallo_guardado"] = "reintentar"
     aplicacion.al_cerrar_ventana()
     assert aplicacion._cerrando is True
@@ -529,3 +531,280 @@ def test_conflicto_borrado_reaparece_y_borrado_entre_conflicto_y_mio(app):
     doble.respuestas["conflicto_externo"] = "mio"
     assert aplicacion.guardar_actual() is True
     assert ruta.read_text(encoding="utf-8") == "reaparecio\nlocal\n"
+
+
+def test_ctrl_o_en_widget_no_inserta_salto_y_atajos_sin_duplicar(app):
+    aplicacion, doble, tmp = app
+    proy = _proyecto(tmp)
+    ruta = proy / "a.py"
+    ruta.write_text("uno\n", encoding="utf-8")
+    aplicacion.abrir_carpeta(str(proy))
+    aplicacion.abrir_archivo("a.py")
+    aplicacion.root.update()
+    ed = aplicacion._editores["a.py"]
+    ed.texto.focus_set()
+    doble.respuestas["pedir_carpeta"] = None
+    ed.texto.event_generate("<Control-o>")
+    ed.texto.event_generate("<Control-O>")
+    assert ed.texto.get("1.0", "end-1c") == "uno\n"
+    assert len([ll for ll in doble.llamadas if ll[0] == "pedir_carpeta"]) == 2
+    ed.texto.insert("end", "dos\n")
+    ed.texto.event_generate("<Control-S>")
+    assert ruta.read_text(encoding="utf-8") == "uno\ndos\n"
+    assert ed.sucio is False
+    ed.texto.event_generate("<Control-A>")
+    assert ed.texto.tag_ranges("sel")
+    ed.texto.event_generate("<Control-W>")
+    assert "a.py" not in aplicacion._editores
+
+
+def test_ctrl_s_sin_opcion_descartar_devuelve_break_y_mantiene_sucia(app, monkeypatch):
+    aplicacion, doble, tmp = app
+    proy = _proyecto(tmp)
+    ruta = proy / "a.py"
+    ruta.write_text("uno\n", encoding="utf-8")
+    aplicacion.abrir_carpeta(str(proy))
+    aplicacion.abrir_archivo("a.py")
+    ed = aplicacion._editores["a.py"]
+    ed.texto.insert("end", "dos\n")
+
+    real = proyecto.os.replace
+
+    def falla(o, d):
+        raise PermissionError("antivirus")
+
+    monkeypatch.setattr(proyecto.os, "replace", falla)
+    monkeypatch.setattr(proyecto.time, "sleep", lambda s: None)
+    doble.respuestas["fallo_guardado"] = "cancelar"
+    assert aplicacion._atajo_guardar() == "break"
+    assert any(ll[0] == "fallo_guardado" and ll[3] is False for ll in doble.llamadas)
+    assert ed.sucio is True
+    assert aplicacion.pestanas._sucias["a.py"] is True
+    # Ni aunque el diálogo devuelva 'descartar' se descarta fuera de un cierre.
+    doble.respuestas["fallo_guardado"] = "descartar"
+    assert aplicacion.guardar_editor("a.py", interactivo=True) is False
+    assert ed.sucio is True
+    assert isinstance(aplicacion.guardar_editor("a.py"), bool)
+
+    # El diálogo real solo ofrece reintentar/cancelar (askyesno) sin permitir descartar.
+    from atrium.ui import dialogos
+    preguntas = []
+    monkeypatch.setattr(dialogos.messagebox, "askyesno",
+                        lambda *a, **k: (preguntas.append("askyesno"), False)[1])
+    monkeypatch.setattr(dialogos.messagebox, "askyesnocancel",
+                        lambda *a, **k: (preguntas.append("askyesnocancel"), None)[1])
+    assert dialogos.fallo_guardado(aplicacion.root, "a.py", "error", permitir_descartar=False) == "cancelar"
+    assert preguntas == ["askyesno"]
+
+
+def test_cerrar_pestana_y_ventana_guardan_sin_preguntar(app):
+    aplicacion, doble, tmp = app
+    proy = _proyecto(tmp)
+    ruta = proy / "a.py"
+    ruta.write_text("uno\n", encoding="utf-8")
+    aplicacion.abrir_carpeta(str(proy))
+    aplicacion.abrir_archivo("a.py")
+    aplicacion._editores["a.py"].texto.insert("end", "dos\n")
+    aplicacion.al_cerrar_pestana("a.py")
+    assert not aplicacion.pestanas.tiene("a.py")
+    assert ruta.read_text(encoding="utf-8") == "uno\ndos\n"
+    assert not [ll for ll in doble.llamadas
+                if ll[0] in ("fallo_guardado", "conflicto_externo")]
+
+    aplicacion.abrir_archivo("a.py")
+    aplicacion._editores["a.py"].texto.insert("end", "tres\n")
+    aplicacion.al_cerrar_ventana()
+    assert ruta.read_text(encoding="utf-8") == "uno\ndos\ntres\n"
+    assert not [ll for ll in doble.llamadas
+                if ll[0] in ("fallo_guardado", "conflicto_externo")]
+
+
+def test_autoguardado_fallo_y_conflicto_pausan_hasta_guardado_manual(app, monkeypatch):
+    aplicacion, doble, tmp = app
+    proy = _proyecto(tmp)
+    ruta = proy / "a.py"
+    ruta.write_text("uno\n", encoding="utf-8")
+    aplicacion.abrir_carpeta(str(proy))
+    aplicacion.abrir_archivo("a.py")
+    ed = aplicacion._editores["a.py"]
+
+    real = proyecto.os.replace
+    activo = {"si": True}
+
+    def falla(o, d):
+        if activo["si"]:
+            raise PermissionError("antivirus")
+        return real(o, d)
+
+    monkeypatch.setattr(proyecto.os, "replace", falla)
+    monkeypatch.setattr(proyecto.time, "sleep", lambda s: None)
+    doble.respuestas["fallo_guardado"] = "cancelar"
+
+    ed.texto.insert("end", "dos\n")
+    aplicacion._guardar_programado("a.py")
+    assert "a.py" in aplicacion._autoguardado_pausado
+    assert "Autoguardado pausado" in str(aplicacion.lbl_autoguardado.cget("text"))
+    ed.texto.insert("end", "mas\n")
+    assert "a.py" not in aplicacion._after_guardado
+
+    activo["si"] = False
+    assert aplicacion.guardar_actual() is True
+    assert "a.py" not in aplicacion._autoguardado_pausado
+    assert str(aplicacion.lbl_autoguardado.cget("text")) == ""
+    ed.texto.insert("end", "otra\n")
+    assert "a.py" in aplicacion._after_guardado
+    aplicacion._guardar_programado("a.py")
+
+    # Conflicto cancelado en autoguardado también pausa.
+    _cambiar_fuera(ruta, "externo\n")
+    doble.respuestas["conflicto_externo"] = "cancelar"
+    ed.texto.insert("end", "local\n")
+    aplicacion._guardar_programado("a.py")
+    assert "a.py" in aplicacion._autoguardado_pausado
+    assert "Autoguardado pausado" in str(aplicacion.lbl_autoguardado.cget("text"))
+
+
+def test_nunca_dos_dialogos_de_guardado_a_la_vez(app, monkeypatch):
+    aplicacion, doble, tmp = app
+    proy = _proyecto(tmp)
+    (proy / "a.py").write_text("uno\n", encoding="utf-8")
+    (proy / "b.py").write_text("uno\n", encoding="utf-8")
+    aplicacion.abrir_carpeta(str(proy))
+    aplicacion.abrir_archivo("a.py")
+    aplicacion.abrir_archivo("b.py")
+    aplicacion._editores["a.py"].texto.insert("end", "dos\n")
+    aplicacion._editores["b.py"].texto.insert("end", "dos\n")
+
+    monkeypatch.setattr(proyecto.os, "replace", lambda o, d: (_ for _ in ()).throw(PermissionError("en uso")))
+    monkeypatch.setattr(proyecto.time, "sleep", lambda s: None)
+
+    doble.al_error = lambda _titulo, _mensaje: aplicacion._guardar_programado("b.py")
+    aplicacion._guardar_programado("a.py")
+    assert len([ll for ll in doble.llamadas if ll[0] == "error"]) == 1
+    assert "b.py" in aplicacion._autoguardado_pausado
+
+    # Con conflicto externo tampoco se abren dos diálogos a la vez.
+    _cambiar_fuera(proy / "a.py", "externo\n")
+    _cambiar_fuera(proy / "b.py", "externo\n")
+    doble.al_error = None
+    doble.al_conflicto = lambda _nombre, _borrado: aplicacion._guardar_programado("b.py")
+    doble.respuestas["conflicto_externo"] = "cancelar"
+    assert aplicacion._guardar_programado("a.py") is None
+    assert [ll for ll in doble.llamadas if ll[0] == "conflicto_externo"] == [("conflicto_externo", "a.py", False)]
+    assert "a.py" in aplicacion._autoguardado_pausado
+
+
+def test_bombeo_sigue_tras_cancelar_cierre(app, monkeypatch):
+    aplicacion, doble, tmp = app
+    proy = _proyecto(tmp)
+    ruta = proy / "a.py"
+    ruta.write_text("uno\n", encoding="utf-8")
+    aplicacion.abrir_carpeta(str(proy))
+    aplicacion.abrir_archivo("a.py")
+    ed = aplicacion._editores["a.py"]
+    ed.texto.insert("end", "dos\n")
+
+    # Falla al guardar para que el cierre se cancele y vuelva a _cerrando=False.
+    real = proyecto.os.replace
+
+    def falla(o, d):
+        raise PermissionError("en uso")
+
+    monkeypatch.setattr(proyecto.os, "replace", falla)
+    monkeypatch.setattr(proyecto.time, "sleep", lambda s: None)
+    doble.respuestas["fallo_guardado"] = "cancelar"
+    aplicacion._bombear()
+    # Un tick del bombeo ocurre mientras el cierre está en curso (bucle modal del diálogo).
+    aplicacion._cerrando = True
+    aplicacion._bombear()
+    aplicacion._cerrando = False
+    aplicacion.al_cerrar_ventana()
+    assert aplicacion._cerrando is False
+    assert aplicacion._after_bombeo is not None
+
+    aplicacion._entrada.put("evento-de-prueba")
+    vistos = []
+    original = aplicacion._procesar_evento
+    aplicacion._procesar_evento = lambda ev: (vistos.append(ev), original(ev))
+    aplicacion._bombear()
+    assert "evento-de-prueba" in vistos
+    assert aplicacion._after_bombeo is not None
+
+    aplicacion._cancelar_bombeo()
+    assert aplicacion._after_bombeo is None
+
+
+def test_guardar_rechaza_mas_de_max_texto_antes_de_escribir(app):
+    aplicacion, doble, tmp = app
+    proy = _proyecto(tmp)
+    ruta = proy / "a.py"
+    original = "uno\r\n"
+    ruta.write_bytes(b"\xef\xbb\xbf" + original.encode("utf-8"))
+    aplicacion.abrir_carpeta(str(proy))
+    aplicacion.abrir_archivo("a.py")
+    ed = aplicacion._editores["a.py"]
+    # Con BOM (3) y CRLF, superar MAX_TEXTO por un byte.
+    ed.texto.insert("end", "x" * (proyecto.MAX_TEXTO + 1))
+    assert aplicacion.guardar_actual() is False
+    assert ed.sucio is True
+    assert ruta.read_bytes() == b"\xef\xbb\xbf" + original.encode("utf-8")
+    assert not list(proy.glob("*.tmp-*"))
+    assert any(ll[0] == "fallo_guardado" and "límite" in ll[2].lower()
+               for ll in doble.llamadas)
+
+    # Al reducir el texto (incluyendo BOM y CRLF) ya se puede guardar.
+    ed.texto.delete("1.0", "end")
+    ed.texto.insert("end", "corto\n")
+    assert aplicacion.guardar_actual() is True
+    assert ruta.read_bytes() == b"\xef\xbb\xbfcorto\r\n"
+    assert ed.sucio is False
+
+
+def test_abrir_carpeta_no_cambia_estado_si_arbol_falla_y_carga_antes_de_cerrar(app, monkeypatch):
+    aplicacion, doble, tmp = app
+    proy = _proyecto(tmp)
+    otra = tmp / "otra"
+    otra.mkdir()
+    (proy / "a.py").write_text("uno\n", encoding="utf-8")
+    (otra / "b.py").write_text("dos\n", encoding="utf-8")
+    aplicacion.abrir_carpeta(str(proy))
+    aplicacion.abrir_archivo("a.py")
+    aplicacion._editores["a.py"].texto.insert("end", "cambio\n")
+    raiz_antes = aplicacion.raiz_proyecto
+    etiqueta_antes = str(aplicacion.lbl_proyecto.cget("text"))
+    arbol_antes = aplicacion.explorador.arbol.get_children()
+
+    real_listar = proyecto.listar_arbol
+    real_fallo = doble.fallo_guardado
+    orden = []
+    falla_carga = {"si": True}
+
+    def listar(raiz):
+        orden.append(("listar", os.path.basename(raiz)))
+        if falla_carga["si"] and os.path.realpath(raiz) == os.path.realpath(str(otra)):
+            raise OSError("no se puede listar")
+        return real_listar(raiz)
+
+    def fallo(root, nombre, detalle, permitir_descartar=False):
+        orden.append(("fallo", nombre))
+        return real_fallo(root, nombre, detalle, permitir_descartar=permitir_descartar)
+
+    monkeypatch.setattr(proyecto, "listar_arbol", listar)
+    doble.fallo_guardado = fallo
+    doble.respuestas["fallo_guardado"] = "cancelar"
+    assert aplicacion.abrir_carpeta(str(otra)) is False
+    assert aplicacion.raiz_proyecto == raiz_antes
+    assert str(aplicacion.lbl_proyecto.cget("text")) == etiqueta_antes
+    assert aplicacion.explorador.arbol.get_children() == arbol_antes
+    assert "a.py" in aplicacion._editores
+    assert aplicacion._editores["a.py"].sucio is True
+    assert orden == [("listar", "otra")]
+
+    # Ahora carga bien: el árbol se lista antes de cerrar las pestañas del proyecto anterior.
+    falla_carga["si"] = False
+    monkeypatch.setattr(proyecto.os, "replace", lambda o, d: (_ for _ in ()).throw(PermissionError("en uso")))
+    monkeypatch.setattr(proyecto.time, "sleep", lambda s: None)
+    orden.clear()
+    assert aplicacion.abrir_carpeta(str(otra)) is False
+    assert orden == [("listar", "otra"), ("fallo", "a.py")]
+    assert aplicacion.raiz_proyecto == raiz_antes
