@@ -1,0 +1,15 @@
+# Python 3.8.10 de 32 bits. NO actualizar ninguna versión sin repetir la tarea T00.
+pycrdt==0.8.16
+cryptography==42.0.8
+cffi==1.17.1
+pycparser==2.23
+customtkinter==5.2.2
+darkdetect==0.8.0
+packaging==24.2
+Pillow==10.4.0
+sounddevice==0.5.0
+pg8000==1.31.2
+python-dateutil==2.9.0.post0
+scramp==1.4.5
+asn1crypto==1.5.1
+six==1.17.0
