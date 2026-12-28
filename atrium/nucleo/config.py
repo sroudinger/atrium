@@ -29,10 +29,18 @@ def guardar_json(ruta: str, datos: dict) -> None:
     carpeta = os.path.dirname(os.path.abspath(ruta))
     os.makedirs(carpeta, exist_ok=True)
     temporal = ruta + ".tmp-" + secrets.token_hex(8)
-    with open(temporal, "w", encoding="utf-8") as f:
-        json.dump(datos, f, ensure_ascii=False, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
+    try:
+        with open(temporal, "w", encoding="utf-8") as f:
+            json.dump(datos, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+    except (OSError, ValueError, TypeError):
+        try:
+            if os.path.exists(temporal):
+                os.remove(temporal)
+        except OSError:
+            logging.warning("No se pudo borrar el temporal tras un fallo: %s", temporal)
+        raise
     for intento in range(6):  # primer intento + 5 reintentos
         try:
             os.replace(temporal, ruta)
@@ -52,11 +60,11 @@ def _marcar_roto(ruta: str) -> None:
 
 def cargar_json(ruta: str, defecto: dict) -> dict:
     """Lee un JSON de configuración; si está corrupto lo aparta y devuelve defecto."""
-    if not os.path.exists(ruta):
-        return copy.deepcopy(defecto)
     try:
         with open(ruta, "r", encoding="utf-8") as f:
             datos = json.load(f)
+    except FileNotFoundError:
+        return copy.deepcopy(defecto)
     except (UnicodeError, ValueError):
         _marcar_roto(ruta)
         return copy.deepcopy(defecto)

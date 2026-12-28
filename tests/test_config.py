@@ -114,3 +114,44 @@ def test_cargar_json_otro_error_de_disco_se_propaga(tmp_path):
     with pytest.raises(OSError):
         config.cargar_json(str(ruta), {})
     assert not (tmp_path / "config.json.roto").exists()
+
+
+def test_guardar_json_no_serializable_no_deja_temporales(tmp_path):
+    ruta = tmp_path / "config.json"
+    original = json.dumps({"version": 1}, ensure_ascii=False, indent=2)
+    ruta.write_text(original, encoding="utf-8")
+    with pytest.raises(TypeError):
+        config.guardar_json(str(ruta), {"valor": {1, 2, 3}})
+    assert ruta.read_text(encoding="utf-8") == original
+    assert list(tmp_path.glob("config.json.tmp-*")) == []
+
+
+def test_guardar_json_fallo_fsync_no_deja_temporales(tmp_path, monkeypatch):
+    ruta = tmp_path / "config.json"
+    original = json.dumps({"version": 1}, ensure_ascii=False, indent=2)
+    ruta.write_text(original, encoding="utf-8")
+
+    def falla(descriptor):
+        raise OSError("fsync falló")
+
+    monkeypatch.setattr(config.os, "fsync", falla)
+    with pytest.raises(OSError):
+        config.guardar_json(str(ruta), {"version": 2})
+    assert ruta.read_text(encoding="utf-8") == original
+    assert list(tmp_path.glob("config.json.tmp-*")) == []
+
+
+def test_cargar_json_permissionerror_se_propaga(tmp_path, monkeypatch):
+    ruta = tmp_path / "config.json"
+    ruta.write_text('{"ok": true}', encoding="utf-8")
+    real_open = open
+
+    def abrir(name, mode="r", *args, **kwargs):
+        if os.path.abspath(str(name)) == os.path.abspath(str(ruta)) and "r" in mode:
+            raise PermissionError("sin permiso")
+        return real_open(name, mode, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", abrir)
+    with pytest.raises(PermissionError):
+        config.cargar_json(str(ruta), {"defecto": True})
+    assert not (tmp_path / "config.json.roto").exists()
