@@ -11,6 +11,19 @@ from atrium import __main__ as principal
 
 
 @pytest.fixture(autouse=True)
+def _ui_falsa(monkeypatch):
+    """Ninguna prueba de main abre ventana ni entra en mainloop."""
+    llamadas = []
+
+    def falso(datos, puerto):
+        llamadas.append((datos, puerto))
+        return 0
+
+    monkeypatch.setattr("atrium.ui.app.ejecutar", falso)
+    return llamadas
+
+
+@pytest.fixture(autouse=True)
 def _aislar_logging_y_hooks():
     raiz = logging.getLogger()
     manejadores = list(raiz.handlers)
@@ -164,3 +177,19 @@ def test_argumentos_invalidos_sin_stderr_terminan_con_2(tmp_path, monkeypatch, a
     assert codigo.value.code == 2
     assert salida.getvalue() == ""
     assert not datos.exists()
+
+
+def test_main_delega_en_app(tmp_path, monkeypatch, _ui_falsa):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("APPDATA", raising=False)
+    datos = tmp_path / "datos"
+    assert principal.main(["--datos", str(datos), "--puerto", "47900"]) == 0
+    assert _ui_falsa == [(str(datos), 47900)]
+
+
+def test_main_devuelve_codigo_de_app(tmp_path, monkeypatch):
+    def falla(datos, puerto):
+        return 1
+
+    monkeypatch.setattr("atrium.ui.app.ejecutar", falla)
+    assert principal.main(["--datos", str(tmp_path / "datos")]) == 1

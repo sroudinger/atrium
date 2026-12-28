@@ -74,7 +74,7 @@ def _instalar_hooks() -> None:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    """Arranca Atrium sin abrir ventana (T02) y devuelve el código de salida."""
+    """Arranca Atrium y devuelve el código de salida."""
     parser = _Parser(prog="atrium")
     parser.add_argument("--datos", default=None)
     parser.add_argument("--puerto", type=_puerto, default=PUERTO_DEFECTO)
@@ -88,7 +88,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     logging.info("Atrium iniciado")
     logging.info("Carpeta de datos: %s", datos)
     logging.info("Puerto TCP: %d", args.puerto)
-    return 0
+    from atrium.ui import app as ui_app
+    return ui_app.ejecutar(datos, args.puerto)
 
 
 if __name__ == "__main__":
