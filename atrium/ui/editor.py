@@ -80,6 +80,7 @@ class EditorArchivo:
         self._al_cambiar_estado = al_cambiar_estado
         self._al_atajo = al_atajo
         self._bloquear_evento = False
+        self.restringido = restringido
 
         self.marco = tk.Frame(master, bg=tema.FONDO)
         self._barra_superior = tk.Frame(self.marco, bg=tema.ELEVADO)
@@ -205,6 +206,8 @@ class EditorArchivo:
         self.tamano = archivo.get("tamano")
         self.permisos = archivo.get("permisos")
         self.sucio = False
+        if self.puente is not None:
+            self.puente.cerrar()
         if getattr(self, "numeros", None) is not None:
             self.numeros.cancelar()
         for w in self.marco.winfo_children():
@@ -238,7 +241,7 @@ class EditorArchivo:
             texto = str(archivo.get("texto", ""))
             self.documento = Documento(texto)
             self.puente = PuenteEditor(self.texto, self.documento, self._al_cambio_local)
-            self.puente.restringido = False
+            self.puente.restringido = self.restringido
             self.puente.solo_lectura = not self.editable
             if not self.editable:
                 motivo = str(archivo.get("motivo_no_editable") or "Archivo de solo lectura.")
@@ -276,4 +279,6 @@ class EditorArchivo:
         return "break"
 
     def destruir(self) -> None:
+        if self.puente is not None:
+            self.puente.cerrar()
         self.numeros.cancelar()

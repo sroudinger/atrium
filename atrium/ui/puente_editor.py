@@ -1,4 +1,5 @@
 """Une un tk.Text con un Documento. Todo ocurre en el hilo de la interfaz."""
+import logging
 import tkinter as tk
 
 from ..nucleo.deshacer import PilaDeshacer
@@ -18,6 +19,7 @@ class PuenteEditor:
         self.pila = PilaDeshacer()
         self.portapapeles = ""  # interno
         self.restringido = True  # True en invitados
+        self._cerrado = False
         widget.configure(undo=False)
         self._orig = widget._w + "_orig"
         widget.tk.call("rename", widget._w, self._orig)
@@ -27,6 +29,16 @@ class PuenteEditor:
                        ("<<Paste>>", self._pegar), ("<<Undo>>", self._deshacer),
                        ("<<PasteSelection>>", lambda e: "break")):
             widget.bind(ev, fn)
+
+    def cerrar(self) -> None:
+        """Libera el comando Tcl del proxy. Idempotente."""
+        if self._cerrado:
+            return
+        self._cerrado = True
+        try:
+            self.w.tk.deletecommand(self.w._w)
+        except tk.TclError as e:
+            logging.debug("No se pudo eliminar el comando Tcl del editor: %s", e)
 
     # --- acceso directo al widget, sin pasar por el proxy ---
     def _crudo(self, *args):

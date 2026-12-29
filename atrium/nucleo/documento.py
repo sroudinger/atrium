@@ -19,7 +19,8 @@ class Documento:
         self._deltas = []
         if texto_inicial:
             self._t += texto_inicial
-        self._sub = self._t.observe(lambda ev: self._deltas.append(ev.delta))
+        deltas = self._deltas
+        self._sub = self._t.observe(lambda ev: deltas.append(ev.delta))
 
     @property
     def texto(self) -> str:

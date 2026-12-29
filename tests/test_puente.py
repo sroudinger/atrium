@@ -60,3 +60,56 @@ def test_solo_lectura_y_emoji(raiz):
     e.w.insert("end", "z")
     e.w.delete("1.0")
     assert d.texto == "a" == widget_texto(e)
+
+def test_cerrar_libera_puente_y_documento(raiz):
+    import gc
+    import weakref
+
+    def crear():
+        w = tk.Text(raiz)
+        p = PuenteEditor(w, Documento("hola"), lambda u: None)
+        rp = weakref.ref(p)
+        rd = weakref.ref(p.doc)
+        p.cerrar()
+        p.cerrar()  # idempotente
+        w.destroy()
+        del w, p
+        return rp, rd
+
+    rp, rd = crear()
+    gc.collect()
+    gc.collect()
+    assert rp() is None
+    assert rd() is None
+
+def test_destruir_y_recargar_liberan_y_conservan_restringido(raiz):
+    import gc
+    import weakref
+
+    from atrium.ui.editor import EditorArchivo
+
+    archivo = {
+        "ruta_rel": "a.py", "modo": "texto", "editable": True,
+        "texto": "hola", "bom": "", "eol": "\n",
+        "mtime_ns": 1, "tamano": 4, "permisos": 0o644,
+    }
+    refs = {}
+
+    def crear_y_recargar():
+        ed = EditorArchivo(raiz, archivo, restringido=True)
+        refs["p"] = weakref.ref(ed.puente)
+        refs["d"] = weakref.ref(ed.documento)
+        ed.aplicar_recarga(archivo)
+        refs["restringido"] = ed.puente.restringido
+        refs["p2"] = weakref.ref(ed.puente)
+        refs["d2"] = weakref.ref(ed.documento)
+        ed.destruir()
+        ed.marco.destroy()
+
+    crear_y_recargar()
+    gc.collect()
+    assert refs["p"]() is None
+    assert refs["d"]() is None
+    assert refs["restringido"] is True
+    assert refs["p2"]() is None
+    assert refs["d2"]() is None

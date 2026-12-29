@@ -1,4 +1,6 @@
+import gc
 import random
+import weakref
 
 import pytest
 
@@ -33,6 +35,17 @@ def test_convergencia_aleatoria_con_acentos():
             ops = otro.aplicar_remoto(u)
             assert posiciones.aplicar_ops(antes, ops) == otro.texto
         assert host.texto == a.texto == b.texto
+
+
+def test_documento_sin_ciclo_de_observacion_se_libera():
+    def crear():
+        d = Documento("hola")
+        return weakref.ref(d)
+
+    ref = crear()
+    gc.collect()
+    gc.collect()
+    assert ref() is None
 
 
 def test_update_basura():
