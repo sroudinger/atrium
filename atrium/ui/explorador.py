@@ -20,28 +20,35 @@ class Explorador:
         self.marco = tk.Frame(master, bg=tema.LATERAL, width=240,
                               bd=0, highlightthickness=0)
         cabecera = tk.Frame(self.marco, bg=tema.LATERAL, bd=0, highlightthickness=0)
-        cabecera.pack(fill="x", padx=8, pady=(8, 4))
+        cabecera.pack(fill="x", padx=12, pady=(10, 4))
+        tk.Label(cabecera, text="EXPLORADOR", bg=tema.LATERAL, fg=tema.TEXTO,
+                 font=(tema.fuente_ui()[0], 9, "bold"), anchor="w",
+                 bd=0, highlightthickness=0).pack(side="left")
         tk.Button(cabecera, text="Actualizar", command=self.actualizar,
                   bg=tema.ELEVADO, fg=tema.TEXTO, bd=0, highlightthickness=0,
                   padx=8, pady=2, font=tema.fuente_ui(),
                   activebackground=tema.LATERAL,
-                  activeforeground=tema.TEXTO).pack(side="left")
+                  activeforeground=tema.TEXTO).pack(side="right")
         self.estado = tk.Label(self.marco, text="Sin carpeta abierta.", bg=tema.LATERAL,
                                fg=tema.ATENUADO, font=tema.fuente_ui(), anchor="w",
                                justify="left", wraplength=220,
                                bd=0, highlightthickness=0)
-        self.estado.pack(fill="x", padx=8, pady=(0, 4))
+        self.estado.pack(fill="x", padx=12, pady=(0, 4))
 
         contenedor = tk.Frame(self.marco, bg=tema.LATERAL,
                               bd=0, highlightthickness=0)
         contenedor.pack(fill="both", expand=True, padx=4, pady=4)
-        self.arbol = ttk.Treeview(contenedor, show="tree", selectmode="browse")
-        scroll = ttk.Scrollbar(contenedor, orient="vertical", command=self.arbol.yview)
-        self.arbol.configure(yscrollcommand=scroll.set)
+        self.arbol = ttk.Treeview(contenedor, show="tree", selectmode="browse",
+                                  style="Atrium.Treeview")
+        self._scroll = ttk.Scrollbar(contenedor, orient="vertical", command=self.arbol.yview,
+                                     style="Atrium.Vertical.TScrollbar")
+        self._scroll_visible = True
+        self.arbol.configure(yscrollcommand=self._al_yscroll)
         self.arbol.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
+        self._scroll.pack(side="right", fill="y")
         self.arbol.bind("<Double-1>", self._al_activar)
         self.arbol.bind("<Return>", self._al_activar)
+        self.arbol.bind("<Configure>", self._actualizar_scroll, add="+")
         self._configurar_estilo()
 
     def _configurar_estilo(self) -> None:
@@ -51,16 +58,25 @@ class Explorador:
         except Exception as e:
             logging.debug("Error de interfaz registrado: %s", e)
         try:
-            estilo.configure("Treeview", background=tema.LATERAL,
+            estilo.layout("Atrium.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+            estilo.configure("Atrium.Treeview", background=tema.LATERAL,
                              fieldbackground=tema.LATERAL, foreground=tema.TEXTO,
                              borderwidth=0, relief="flat", rowheight=24)
-            estilo.map("Treeview", background=[("selected", tema.ELEVADO)],
+            estilo.map("Atrium.Treeview", background=[("selected", tema.ELEVADO)],
                        foreground=[("selected", tema.TEXTO)])
-            for nombre in ("TScrollbar", "Vertical.TScrollbar", "Horizontal.TScrollbar"):
-                estilo.configure(nombre, background=tema.ELEVADO,
-                                 troughcolor=tema.LATERAL, borderwidth=0,
-                                 relief="flat", arrowcolor=tema.ATENUADO)
-                estilo.map(nombre, background=[("active", tema.BORDE)])
+            for nombre in ("Atrium.Vertical.TScrollbar", "Atrium.Horizontal.TScrollbar"):
+                estilo.layout(nombre, [
+                    ("Vertical.Scrollbar.trough" if "Vertical" in nombre else "Horizontal.Scrollbar.trough",
+                     {"sticky": "nswe", "children": [
+                         ("Vertical.Scrollbar.thumb" if "Vertical" in nombre else "Horizontal.Scrollbar.thumb",
+                          {"expand": "1", "sticky": "nswe"})
+                     ]})
+                ])
+                estilo.configure(nombre, background=tema.BORDE,
+                                 troughcolor=tema.LATERAL, bordercolor=tema.LATERAL,
+                                 lightcolor=tema.LATERAL, darkcolor=tema.LATERAL,
+                                 arrowcolor=tema.LATERAL, borderwidth=0, relief="flat")
+                estilo.map(nombre, background=[("active", tema.ATENUADO), ("pressed", tema.ATENUADO)])
         except Exception as e:
             logging.debug("Error de interfaz registrado: %s", e)
 
@@ -130,6 +146,24 @@ class Explorador:
             self.estado.configure(text=os.path.basename(self.raiz))
         else:
             self.estado.configure(text="La carpeta está vacía.")
+
+    def _al_yscroll(self, primero, ultimo):
+        self._scroll.set(primero, ultimo)
+        self._actualizar_scroll()
+
+    def _actualizar_scroll(self, _evento=None) -> None:
+        try:
+            primero, ultimo = self.arbol.yview()
+        except Exception:
+            return
+        visible = float(primero) > 0.0 or float(ultimo) < 1.0
+        if visible == self._scroll_visible:
+            return
+        self._scroll_visible = visible
+        if visible:
+            self._scroll.pack(side="right", fill="y")
+        else:
+            self._scroll.pack_forget()
 
     def _al_activar(self, _evento=None):
         seleccion = self.arbol.selection()

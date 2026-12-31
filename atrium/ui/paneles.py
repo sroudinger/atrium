@@ -18,11 +18,23 @@ _LATERAL = {
     "ajustes": "Panel provisional",
 }
 
+_ENCABEZADOS = {
+    "inicio": "INICIO",
+    "bd": "BASE DE DATOS",
+    "red": "RED",
+    "ajustes": "AJUSTES",
+}
+
 
 def _etiqueta(master, texto: str, fondo: str, color: str, **opciones) -> tk.Label:
     valores = {"font": tema.fuente_ui(), "bd": 0, "highlightthickness": 0}
     valores.update(opciones)
     return tk.Label(master, text=texto, bg=fondo, fg=color, **valores)
+
+
+def _encabezado(master, texto: str, fondo: str) -> tk.Label:
+    return _etiqueta(master, texto, fondo, tema.TEXTO,
+                     font=(tema.fuente_ui()[0], 9, "bold"), anchor="w")
 
 
 def _boton(master, texto: str, comando=None) -> tk.Button:
@@ -35,19 +47,24 @@ def _boton(master, texto: str, comando=None) -> tk.Button:
 def construir(master, vista: str, al_abrir_carpeta: Optional[Callable[[], None]] = None) -> tk.Frame:
     """Construye el centro provisional de `vista`."""
     marco = tk.Frame(master, bg=tema.FONDO, bd=0, highlightthickness=0)
+    centro = tk.Frame(marco, bg=tema.FONDO, bd=0, highlightthickness=0)
+    centro.place(relx=0.5, rely=0.5, anchor="center")
     texto = _CENTRO.get(vista)
     if texto is not None:
-        _etiqueta(marco, texto, tema.FONDO, tema.ATENUADO).pack(expand=True)
+        _etiqueta(centro, texto, tema.FONDO, tema.ATENUADO).pack()
     if vista == "inicio":
-        _boton(marco, "Abrir carpeta", al_abrir_carpeta).pack(pady=(0, 32))
+        _boton(centro, "Abrir carpeta", al_abrir_carpeta).pack(pady=(16, 0))
     return marco
 
 
 def construir_lateral(master, vista: str) -> tk.Frame:
     """Construye el lateral provisional de `vista`."""
     marco = tk.Frame(master, bg=tema.LATERAL, bd=0, highlightthickness=0)
+    _encabezado(marco, _ENCABEZADOS.get(vista, "PANEL"), tema.LATERAL).pack(
+        fill="x", padx=12, pady=(10, 6))
     _etiqueta(marco, _LATERAL.get(vista, "Panel provisional"), tema.LATERAL,
-              tema.ATENUADO, wraplength=220, justify="left").pack(expand=True, padx=8)
+              tema.ATENUADO, wraplength=220, justify="left", anchor="w").pack(
+        fill="x", padx=12, pady=(0, 8), anchor="nw")
     return marco
 
 
@@ -55,18 +72,21 @@ def construir_nodos(master) -> tk.Frame:
     """Bloque inferior de 120 px del lateral de código."""
     marco = tk.Frame(master, bg=tema.LATERAL, height=120, bd=0, highlightthickness=0)
     marco.pack_propagate(False)
-    _etiqueta(marco, "Nodos en red: sin conexión", tema.LATERAL, tema.ATENUADO).pack(
-        fill="x", padx=8, pady=8)
+    tk.Frame(marco, bg=tema.BORDE, height=1, bd=0, highlightthickness=0).pack(fill="x")
+    cabecera = tk.Frame(marco, bg=tema.LATERAL, bd=0, highlightthickness=0)
+    cabecera.pack(fill="x", padx=12, pady=(10, 4))
+    _encabezado(cabecera, "NODOS EN RED", tema.LATERAL).pack(side="left")
+    _etiqueta(marco, "Sin conexión", tema.LATERAL, tema.ATENUADO, anchor="w").pack(
+        fill="x", padx=12, pady=(0, 8), anchor="nw")
     return marco
 
 
 def construir_sala(master) -> tk.Frame:
     """Panel derecho provisional de la sala."""
     marco = tk.Frame(master, bg=tema.LATERAL, bd=0, highlightthickness=0)
-    _etiqueta(marco, "Sala", tema.LATERAL, tema.TEXTO,
-              font=(tema.fuente_ui()[0], 12, "bold")).pack(anchor="w", padx=12, pady=(12, 4))
-    _etiqueta(marco, "Aquí irá el chat", tema.LATERAL, tema.ATENUADO).pack(
-        anchor="w", padx=12, pady=4)
+    _encabezado(marco, "SALA", tema.LATERAL).pack(anchor="w", fill="x", padx=12, pady=(10, 4))
+    _etiqueta(marco, "Aquí irá el chat", tema.LATERAL, tema.ATENUADO, anchor="w").pack(
+        anchor="nw", fill="x", padx=12, pady=(0, 8))
     return marco
 
 

@@ -106,15 +106,46 @@ class Marco:
                        font=(tema.fuente_ui()[0], 13, "bold")).pack(side="left", padx=12)
         self._etiqueta(self._cabecera, "Sin sala", tema.ELEVADO,
                        tema.ATENUADO).pack(side="left", padx=12)
-        self._etiqueta(self._cabecera, "ID: —", tema.ELEVADO,
-                       tema.ATENUADO).pack(side="left", padx=12)
-        busqueda = tk.Entry(self._cabecera, bg=tema.ELEVADO, fg=tema.ATENUADO,
-                            disabledbackground=tema.ELEVADO,
-                            disabledforeground=tema.ATENUADO,
-                            font=tema.fuente_ui(), bd=0, highlightthickness=0, width=26)
-        busqueda.insert(0, "Buscar (próximamente)")
-        busqueda.configure(state="disabled")
-        busqueda.pack(side="right", padx=12)
+        self.lbl_id = self._etiqueta(self._cabecera, "ID: —", tema.ELEVADO,
+                                     tema.ATENUADO)
+        self.lbl_id.pack(side="left", padx=12)
+
+        caja_busqueda = tk.Frame(self._cabecera, bg=tema.FONDO,
+                                 highlightbackground=tema.BORDE,
+                                 highlightcolor=tema.BORDE,
+                                 highlightthickness=1, bd=0, width=400, height=26)
+        caja_busqueda.pack_propagate(False)
+        caja_busqueda.place(x=0, y=0, width=400, height=26)
+        self.busqueda = tk.Entry(caja_busqueda, bg=tema.FONDO, fg=tema.ATENUADO,
+                                 disabledbackground=tema.FONDO,
+                                 disabledforeground=tema.ATENUADO,
+                                 font=tema.fuente_ui(), bd=0,
+                                 highlightthickness=0, justify="left")
+        self.busqueda.insert(0, "Buscar (próximamente)")
+        self.busqueda.configure(state="disabled")
+        self.busqueda.pack(fill="both", expand=True, padx=8, pady=2)
+        self._caja_busqueda = caja_busqueda
+        self._cabecera.bind("<Configure>", self._reposicionar_busqueda, add="+")
+
+    def _reposicionar_busqueda(self, _evento=None) -> None:
+        if not hasattr(self, "_caja_busqueda") or not self._caja_busqueda.winfo_exists():
+            return
+        ancho = max(1, self._cabecera.winfo_width())
+        alto = max(1, self._cabecera.winfo_height())
+        caja_w = 400
+        caja_h = 26
+        x = (ancho - caja_w) // 2
+        # Evitar solaparse con el bloque izquierdo (ID) en ventanas estrechas.
+        try:
+            izquierdo = self.lbl_id.winfo_x() + self.lbl_id.winfo_width() + 12
+        except Exception:
+            izquierdo = 0
+        if x < izquierdo:
+            x = izquierdo
+            if x + caja_w > ancho - 12:
+                caja_w = max(120, ancho - 12 - x)
+        y = (alto - caja_h) // 2
+        self._caja_busqueda.place_configure(x=x, y=y, width=caja_w, height=caja_h)
 
     def _construir_contexto(self) -> None:
         self.lbl_vista = self._etiqueta(self._contexto, NOMBRES[self._vista].upper(),

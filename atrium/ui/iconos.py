@@ -62,12 +62,33 @@ def _red(canvas, color):
 
 
 def _ajustes(canvas, color):
-    _oval(canvas, color, 8, 8, 16, 16)
-    for x1, y1, x2, y2 in ((12, 2, 12, 6), (12, 18, 12, 22),
-                           (2, 12, 6, 12), (18, 12, 22, 12),
-                           (5, 5, 8, 8), (16, 16, 19, 19),
-                           (19, 5, 16, 8), (8, 16, 5, 19)):
-        _linea(canvas, color, x1, y1, x2, y2)
+    # Engranaje: 8 dientes alrededor y agujero central.
+    d = _DESPLAZAMIENTO
+    puntos_exterior = []
+    puntos_interior = []
+    radio_ext = 9
+    radio_int = 6
+    radio_diente_ext = 11
+    radio_diente_int = 7
+    # 8 dientes, cada uno como un bloque rectangular en coordenadas polares aproximadas
+    import math
+    for i in range(8):
+        ang = math.radians(i * 45)
+        ang_a = math.radians(i * 45 - 12)
+        ang_b = math.radians(i * 45 - 8)
+        ang_c = math.radians(i * 45 + 8)
+        ang_d = math.radians(i * 45 + 12)
+        # base exterior
+        puntos_exterior.extend([
+            12 + radio_ext * math.cos(ang_a), 12 + radio_ext * math.sin(ang_a),
+            12 + radio_diente_ext * math.cos(ang_b), 12 + radio_diente_ext * math.sin(ang_b),
+            12 + radio_diente_ext * math.cos(ang_c), 12 + radio_diente_ext * math.sin(ang_c),
+            12 + radio_ext * math.cos(ang_d), 12 + radio_ext * math.sin(ang_d),
+        ])
+    coords = [d + p for p in puntos_exterior]
+    canvas.create_polygon(*coords, outline=color, fill="", width=2,
+                          joinstyle="miter", tags=("icono",))
+    _oval(canvas, color, 9, 9, 15, 15)
 
 
 _DIBUJOS = {

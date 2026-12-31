@@ -97,8 +97,10 @@ class EditorArchivo:
                              selectforeground=tema.TEXTO, font=tema.fuente_codigo(),
                              bd=0, highlightthickness=0, padx=8, pady=8)
         self.numeros = NumerosLinea(cuerpo, self.texto)
-        self._scroll_y = ttk.Scrollbar(cuerpo, orient="vertical", command=self._al_scroll_y)
-        scroll_x = ttk.Scrollbar(cuerpo, orient="horizontal", command=self.texto.xview)
+        self._scroll_y = ttk.Scrollbar(cuerpo, orient="vertical", command=self._al_scroll_y,
+                                       style="Atrium.Vertical.TScrollbar")
+        scroll_x = ttk.Scrollbar(cuerpo, orient="horizontal", command=self.texto.xview,
+                                 style="Atrium.Horizontal.TScrollbar")
         self.texto.configure(yscrollcommand=self._al_yscroll, xscrollcommand=scroll_x.set)
 
         self.numeros.pack(side="left", fill="y")
@@ -225,8 +227,10 @@ class EditorArchivo:
                              selectforeground=tema.TEXTO, font=tema.fuente_codigo(),
                              bd=0, highlightthickness=0, padx=8, pady=8)
         self.numeros = NumerosLinea(cuerpo, self.texto)
-        self._scroll_y = ttk.Scrollbar(cuerpo, orient="vertical", command=self._al_scroll_y)
-        scroll_x = ttk.Scrollbar(cuerpo, orient="horizontal", command=self.texto.xview)
+        self._scroll_y = ttk.Scrollbar(cuerpo, orient="vertical", command=self._al_scroll_y,
+                                       style="Atrium.Vertical.TScrollbar")
+        scroll_x = ttk.Scrollbar(cuerpo, orient="horizontal", command=self.texto.xview,
+                                 style="Atrium.Horizontal.TScrollbar")
         self.texto.configure(yscrollcommand=self._al_yscroll, xscrollcommand=scroll_x.set)
         self.numeros.pack(side="left", fill="y")
         self.texto.pack(side="left", fill="both", expand=True)

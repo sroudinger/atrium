@@ -138,7 +138,7 @@ def _assert_visibles(aplicacion):
     # Texto Sala (cuando visible).
     if aplicacion.marco.visible("sala"):
         sala_labels = [w for w in aplicacion.marco.sala.winfo_children()[0].winfo_children()
-                       if isinstance(w, tk.Label) and str(w.cget("text")) == "Sala"]
+                       if isinstance(w, tk.Label) and str(w.cget("text")) in ("Sala", "SALA")]
         assert sala_labels, "no se encontró la etiqueta Sala"
         _assert_hit(aplicacion, sala_labels[0], "etiqueta Sala")
         celda_sala = aplicacion.marco.cuerpo.grid_bbox(6, 0)
@@ -154,12 +154,30 @@ def _assert_visibles(aplicacion):
             _assert_hit(aplicacion, botones[0], "pestaña inferior " + nombre)
 
 
+def _assert_buscador(aplicacion):
+    aplicacion.root.update_idletasks()
+    aplicacion.root.update()
+    caja = aplicacion.marco._caja_busqueda
+    assert caja.winfo_ismapped()
+    centro_ventana = aplicacion.root.winfo_width() / 2
+    centro_caja = caja.winfo_rootx() - aplicacion.root.winfo_rootx() + caja.winfo_width() / 2
+    assert abs(centro_caja - centro_ventana) <= 2, (
+        "buscador no centrado: centro caja=%s centro ventana=%s" % (centro_caja, centro_ventana))
+    # No solaparse con ID.
+    id_label = aplicacion.marco.lbl_id
+    derecha_id = id_label.winfo_x() + id_label.winfo_width()
+    izquierda_caja = caja.winfo_x()
+    assert izquierda_caja >= derecha_id, (
+        "buscador solapa ID: id_der=%s caja_izq=%s" % (derecha_id, izquierda_caja))
+
+
 def _escenarios(aplicacion):
     vistas = ["inicio", "codigo", "bd", "red", "ajustes"]
     for vista in vistas:
         aplicacion.marco.cambiar_vista(vista)
         aplicacion.root.update()
         _assert_visibles(aplicacion)
+        _assert_buscador(aplicacion)
     # volver a codigo y alternar paneles
     aplicacion.marco.cambiar_vista("codigo")
     for panel in ("lateral", "inferior", "sala"):
@@ -172,6 +190,7 @@ def _escenarios(aplicacion):
             aplicacion.marco.alternar(panel)
         aplicacion.root.update()
         _assert_visibles(aplicacion)
+        _assert_buscador(aplicacion)
 
 
 @pytest.mark.parametrize("ancho", [1024, 1280])
