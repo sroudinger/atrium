@@ -22,7 +22,7 @@ Si algo no está especificado, es ambiguo o contradice otro documento o el códi
 - Borrar o desactivar pruebas.
 
 ## Al terminar cada tarea
-1. Ejecuta `python scripts/auditar_arquitectura.py`, `python scripts/contraste.py` y `python -m pytest -q` (0 fallos; di cuántas pruebas se saltaron y por qué).
+1. Ejecuta `python scripts/auditar_arquitectura.py`, `python scripts/contraste.py` y `python -m pytest -q` (0 fallos; di cuántas pruebas se saltaron y por qué). En Linux, ejecuta las pruebas con: `xvfb-run -a .venv/bin/python -m pytest -q`.
 2. Entrega: lista de archivos cambiados, salida literal de pytest, pasos de prueba manual y lo que NO verificaste.
 3. No digas "funciona en Windows 7" si no se ejecutó en Windows 7.
 4. Un commit por tarea: `T07: compartir proyecto y permisos`. No empieces la siguiente.

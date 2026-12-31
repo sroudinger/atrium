@@ -4,13 +4,14 @@ import os
 import queue
 import sys
 import tkinter as tk
-from tkinter import ttk
 from typing import Callable, Dict, Optional
 
+from atrium.nucleo import config
 from atrium.nucleo import proyecto
 from atrium.nucleo import rutas
-from atrium.ui import dialogos, editor as editor_ui, tema
+from atrium.ui import dialogos, editor as editor_ui, paneles, tema
 from atrium.ui.explorador import Explorador
+from atrium.ui.marco import Marco
 from atrium.ui.pestanas import Pestanas
 
 MAX_PESTANAS = 10
@@ -20,9 +21,11 @@ class App:
     """Ventana principal de Atrium."""
 
     def __init__(self, datos: str, puerto: int,
-                 fabrica_dialogos: Optional[Dict[str, Callable]] = None):
+                 fabrica_dialogos: Optional[Dict[str, Callable]] = None,
+                 ancho_inicial: Optional[int] = None):
         self.datos = datos
         self.puerto = puerto
+        self.ancho_inicial = ancho_inicial
         self.raiz_proyecto = None  # type: Optional[str]
         self._dialogos = fabrica_dialogos or {}
         self._entrada = queue.Queue()
@@ -35,6 +38,8 @@ class App:
         self._editores = {}  # type: Dict[str, editor_ui.EditorArchivo]
         self._cerrando = False
         self.root = None  # type: Optional[tk.Tk]
+        self._ui = {"lateral": True, "inferior": True, "sala": None}
+        self._sala_explicita = False
 
     # --- diálogos (inyectables) ---
     def _dlg(self, nombre: str, por_defecto):
@@ -93,118 +98,180 @@ class App:
         except Exception:
             logging.error("%s", mensaje)
 
+    def _cargar_ui(self) -> dict:
+        ruta = os.path.join(self.datos, "config.json")
+        datos = config.cargar_json(ruta, {})
+        if not isinstance(datos, dict):
+            datos = {}
+        ui = datos.get("ui")
+        if not isinstance(ui, dict):
+            ui = {}
+        lateral = ui.get("lateral")
+        inferior = ui.get("inferior")
+        sala = ui.get("sala")
+        return {
+            "lateral": lateral if isinstance(lateral, bool) else True,
+            "inferior": inferior if isinstance(inferior, bool) else True,
+            "sala": sala if (sala is None or isinstance(sala, bool)) else None,
+        }
+
+    def _guardar_ui(self) -> None:
+        ruta = os.path.join(self.datos, "config.json")
+        try:
+            datos = config.cargar_json(ruta, {})
+            if not isinstance(datos, dict):
+                datos = {}
+            estado = self.marco.estado_paneles()
+            datos["ui"] = {
+                "lateral": bool(estado["lateral"]),
+                "inferior": bool(estado["inferior"]),
+                "sala": bool(estado["sala"]) if self._sala_explicita else None,
+            }
+            config.guardar_json(ruta, datos)
+        except Exception:
+            logging.warning("No se pudo guardar el estado de la interfaz")
+
+    def _tamano_inicial(self) -> tuple:
+        if self.ancho_inicial is not None:
+            ancho = int(self.ancho_inicial)
+        else:
+            try:
+                ancho = min(1200, int(self.root.winfo_screenwidth()))
+            except Exception:
+                ancho = 1200
+        try:
+            alto = min(720, int(self.root.winfo_screenheight()) - 80)
+        except Exception:
+            alto = 720
+        if alto < 600:
+            alto = 600
+        return ancho, alto
+
     def _construir_ui(self) -> None:
         self.root = tk.Tk()
         self.root.title("Atrium")
-        self.root.geometry("1200x720")
+        ancho, alto = self._tamano_inicial()
+        self.root.geometry("%dx%d" % (ancho, alto))
         self.root.minsize(1024, 600)
         self.root.configure(bg=tema.FONDO)
         tema.aplicar(self.root)
         self.root.protocol("WM_DELETE_WINDOW", self.al_cerrar_ventana)
         self._instalar_report_callback()
 
-        # Barra superior
-        barra = tk.Frame(self.root, bg=tema.ELEVADO, height=44)
-        barra.pack(fill="x")
-        barra.pack_propagate(False)
-        tk.Label(barra, text="Atrium", bg=tema.ELEVADO, fg=tema.TEXTO,
-                 font=(tema.fuente_ui()[0], 13, "bold")).pack(side="left", padx=12)
-        self.lbl_proyecto = tk.Label(barra, text="Sin proyecto", bg=tema.ELEVADO,
-                                     fg=tema.ATENUADO, font=tema.fuente_ui())
-        self.lbl_proyecto.pack(side="left", padx=12)
-        self.lbl_estado_sala = tk.Label(barra, text="Sin conexión", bg=tema.ELEVADO,
-                                        fg=tema.ATENUADO, font=tema.fuente_ui())
-        self.lbl_estado_sala.pack(side="right", padx=12)
+        self._ui = self._cargar_ui()
+        self._sala_explicita = self._ui["sala"] is not None
 
-        # Cuerpo principal
-        cuerpo = tk.Frame(self.root, bg=tema.FONDO)
-        cuerpo.pack(fill="both", expand=True)
+        self.marco = Marco(self.root, self._al_cambiar_vista)
+        self._envolver_alternar()
+        # Aplicar estado persistido.
+        self.marco._visible["lateral"] = self._ui["lateral"]
+        self.marco._visible["inferior"] = self._ui["inferior"]
+        if self._ui["sala"] is not None:
+            self.marco._visible["sala"] = self._ui["sala"]
+        self.marco._aplicar_paneles()
 
-        # Barra izquierda de iconos
-        iconos = tk.Frame(cuerpo, bg=tema.LATERAL, width=52)
-        iconos.pack(side="left", fill="y")
-        iconos.pack_propagate(False)
-        self._boton_icono(iconos, "Inicio", self._accion_inicio, habilitado=True)
-        self._boton_icono(iconos, "Proyecto", self._accion_proyecto, habilitado=True)
-        self._boton_icono(iconos, "BD", None, habilitado=False)
-        self._boton_icono(iconos, "Red", None, habilitado=False)
-        self._boton_icono(iconos, "Historial", None, habilitado=False)
-        self._boton_icono(iconos, "Ajustes", None, habilitado=False)
+        # Referencias que espera el resto de App y las pruebas.
+        self.lbl_proyecto = self.marco.lbl_proyecto
+        self.lbl_mensaje = self.marco.lbl_mensaje
+        self.lbl_autoguardado = self.marco.lbl_autoguardado
+        self.lbl_cursor = self.marco.lbl_cursor
 
-        # Panel izquierdo
-        panel_izq = tk.Frame(cuerpo, bg=tema.LATERAL, width=240)
-        panel_izq.pack(side="left", fill="y")
-        panel_izq.pack_propagate(False)
-        btns = tk.Frame(panel_izq, bg=tema.LATERAL)
-        btns.pack(fill="x", padx=8, pady=8)
-        self.btn_abrir = tk.Button(btns, text="Abrir carpeta", command=self.abrir_carpeta_dialogo,
-                                   bg=tema.PRIMARIO, fg=tema.BLANCO, bd=0, padx=8, pady=6,
-                                   font=tema.fuente_ui(), activebackground=tema.ACENTO,
-                                   activeforeground=tema.BLANCO)
-        self.btn_abrir.pack(fill="x")
-        self.explorador = Explorador(panel_izq, self.abrir_archivo)
-        self.explorador.marco.pack(fill="both", expand=True)
+        self._construir_lateral()
+        self._construir_centro()
+        self._construir_sala()
 
-        # Panel derecho plegable (simple)
-        self.panel_derecho = tk.Frame(cuerpo, bg=tema.LATERAL, width=270)
-        # no se empaqueta por defecto; plegado
-
-        # Centro
-        centro = tk.Frame(cuerpo, bg=tema.FONDO)
-        centro.pack(side="left", fill="both", expand=True)
-
-        self.pestanas = Pestanas(centro, self._al_cambiar_pestana, self.al_cerrar_pestana)
-        self.pestanas.marco.pack(fill="x")
-
-        self.contenedor_editor = tk.Frame(centro, bg=tema.FONDO)
-        self.contenedor_editor.pack(fill="both", expand=True)
-
-        self._estado_vacio = tk.Label(self.contenedor_editor,
-                                      text="Abre una carpeta y selecciona un archivo para empezar.",
-                                      bg=tema.FONDO, fg=tema.ATENUADO, font=tema.fuente_ui())
-        self._estado_vacio.pack(expand=True)
-
-        # Panel inferior
-        inferior = tk.Frame(centro, bg=tema.ELEVADO, height=120)
-        inferior.pack(fill="x")
-        inferior.pack_propagate(False)
-        cab_inf = tk.Frame(inferior, bg=tema.ELEVADO)
-        cab_inf.pack(fill="x")
-        tk.Label(cab_inf, text="Consola", bg=tema.ELEVADO, fg=tema.ATENUADO,
-                 font=tema.fuente_ui()).pack(side="left", padx=8, pady=4)
-        tk.Label(cab_inf, text="Problemas (no disponible)", bg=tema.ELEVADO, fg=tema.ATENUADO,
-                 font=tema.fuente_ui()).pack(side="left", padx=8, pady=4)
-        self.consola = tk.Text(inferior, height=4, bg=tema.ELEVADO, fg=tema.TEXTO,
-                               font=tema.fuente_codigo(), bd=0, highlightthickness=0,
-                               state="disabled")
-        self.consola.pack(fill="both", expand=True, padx=8, pady=(0, 8))
-
-        # Barra inferior
-        barra_inf = tk.Frame(self.root, bg=tema.ELEVADO, height=28)
-        barra_inf.pack(fill="x")
-        barra_inf.pack_propagate(False)
-        self.lbl_conexion = tk.Label(barra_inf, text="Local", bg=tema.ELEVADO, fg=tema.ATENUADO,
-                                     font=tema.fuente_ui())
-        self.lbl_conexion.pack(side="left", padx=8)
-        self.lbl_cursor = tk.Label(barra_inf, text="Línea 1, Col 1", bg=tema.ELEVADO,
-                                   fg=tema.ATENUADO, font=tema.fuente_ui())
-        self.lbl_cursor.pack(side="right", padx=8)
-        self.lbl_mensaje = tk.Label(barra_inf, text="Listo.", bg=tema.ELEVADO,
-                                    fg=tema.ATENUADO, font=tema.fuente_ui())
-        self.lbl_mensaje.pack(side="left", padx=8)
-        self.lbl_autoguardado = tk.Label(barra_inf, text="", bg=tema.ELEVADO,
-                                         fg=tema.AVISO, font=tema.fuente_ui())
-        self.lbl_autoguardado.pack(side="right", padx=8)
-
+        self._mostrar_vista("codigo")
         self._configurar_atajos()
         self._bombeo_activo = True
 
-    def _boton_icono(self, master, texto: str, comando, habilitado: bool) -> None:
-        b = tk.Button(master, text=texto, bg=tema.LATERAL, fg=tema.TEXTO if habilitado else tema.ATENUADO,
-                      bd=0, padx=4, pady=10, font=tema.fuente_ui(),
-                      activebackground=tema.ELEVADO, activeforeground=tema.TEXTO,
-                      command=comando if habilitado else None, state="normal" if habilitado else "disabled")
-        b.pack(fill="x", padx=4, pady=2)
+    def _envolver_alternar(self) -> None:
+        original = self.marco.alternar
+
+        def alternar(panel):
+            original(panel)
+            if panel == "sala":
+                self._sala_explicita = True
+            self._guardar_ui()
+
+        self.marco.alternar = alternar
+
+    def _frame(self, master, bg: str) -> tk.Frame:
+        return tk.Frame(master, bg=bg, bd=0, highlightthickness=0)
+
+    def _construir_lateral(self) -> None:
+        self.marco.lateral.grid_rowconfigure(0, weight=1)
+        self.marco.lateral.grid_columnconfigure(0, weight=1)
+
+        self._laterales = {}  # type: Dict[str, tk.Frame]
+
+        # Código: abrir carpeta + explorador + nodos.
+        lat_codigo = self._frame(self.marco.lateral, tema.LATERAL)
+        lat_codigo.grid_rowconfigure(1, weight=1)
+        lat_codigo.grid_columnconfigure(0, weight=1)
+        btns = self._frame(lat_codigo, tema.LATERAL)
+        btns.grid(row=0, column=0, sticky="ew", padx=8, pady=8)
+        self.btn_abrir = tk.Button(btns, text="Abrir carpeta",
+                                   command=self.abrir_carpeta_dialogo,
+                                   bg=tema.PRIMARIO, fg=tema.BLANCO, bd=0,
+                                   highlightthickness=0, padx=8, pady=6,
+                                   font=tema.fuente_ui(),
+                                   activebackground=tema.ACENTO,
+                                   activeforeground=tema.BLANCO)
+        self.btn_abrir.pack(fill="x")
+        self.explorador = Explorador(lat_codigo, self.abrir_archivo)
+        self.explorador.marco.grid(row=1, column=0, sticky="nsew")
+        nodos = paneles.construir_nodos(lat_codigo)
+        nodos.grid(row=2, column=0, sticky="ew")
+        self._laterales["codigo"] = lat_codigo
+
+        for vista in ("inicio", "bd", "red", "ajustes"):
+            self._laterales[vista] = paneles.construir_lateral(self.marco.lateral, vista)
+
+    def _construir_centro(self) -> None:
+        self.marco.centro.grid_rowconfigure(0, weight=1)
+        self.marco.centro.grid_columnconfigure(0, weight=1)
+        self._centros = {}  # type: Dict[str, tk.Frame]
+
+        # Vista código.
+        centro_codigo = self._frame(self.marco.centro, tema.FONDO)
+        centro_codigo.grid_rowconfigure(1, weight=1)
+        centro_codigo.grid_columnconfigure(0, weight=1)
+        self.pestanas = Pestanas(centro_codigo, self._al_cambiar_pestana, self.al_cerrar_pestana)
+        self.pestanas.marco.grid(row=0, column=0, sticky="ew")
+        self.contenedor_editor = self._frame(centro_codigo, tema.FONDO)
+        self.contenedor_editor.grid(row=1, column=0, sticky="nsew")
+        self._estado_vacio = tk.Label(self.contenedor_editor,
+                                      text="Abre una carpeta y selecciona un archivo para empezar.",
+                                      bg=tema.FONDO, fg=tema.ATENUADO, font=tema.fuente_ui(),
+                                      bd=0, highlightthickness=0)
+        self._estado_vacio.pack(expand=True)
+        self._centros["codigo"] = centro_codigo
+
+        for vista in ("inicio", "bd", "red", "ajustes"):
+            self._centros[vista] = paneles.construir(self.marco.centro, vista,
+                                                     al_abrir_carpeta=self.abrir_carpeta_dialogo)
+
+        # Consola en el panel inferior del marco.
+        self.consola = paneles.construir_inferior(self.marco.inferior)
+
+    def _construir_sala(self) -> None:
+        sala = paneles.construir_sala(self.marco.sala)
+        sala.pack(fill="both", expand=True)
+
+    def _mostrar_vista(self, nombre: str) -> None:
+        for vista, marco in self._laterales.items():
+            if vista == nombre:
+                marco.grid(row=0, column=0, sticky="nsew")
+            else:
+                marco.grid_remove()
+        for vista, marco in self._centros.items():
+            if vista == nombre:
+                marco.grid(row=0, column=0, sticky="nsew")
+            else:
+                marco.grid_remove()
+
+    def _al_cambiar_vista(self, nombre: str) -> None:
+        self._mostrar_vista(nombre)
 
     def _instalar_report_callback(self) -> None:
         def report(exc, val, tb):
@@ -227,6 +294,10 @@ class App:
         self.root.bind_all("<Control-W>", self._atajo_cerrar)
         self.root.bind_all("<Control-a>", self._atajo_seleccionar_todo)
         self.root.bind_all("<Control-A>", self._atajo_seleccionar_todo)
+        self.root.bind_all("<Control-b>", self._atajo_lateral)
+        self.root.bind_all("<Control-B>", self._atajo_lateral)
+        self.root.bind_all("<Control-j>", self._atajo_inferior)
+        self.root.bind_all("<Control-J>", self._atajo_inferior)
 
     def _atajo_abrir(self, _evento=None):
         self.abrir_carpeta_dialogo()
@@ -237,15 +308,29 @@ class App:
         return "break"
 
     def _atajo_cerrar(self, _evento=None):
+        if self.marco.vista_actual() != "codigo":
+            return "break"
         ruta = self.pestanas.actual()
         if ruta:
             self.al_cerrar_pestana(ruta)
         return "break"
 
     def _atajo_seleccionar_todo(self, _evento=None):
+        if self.marco.vista_actual() != "codigo":
+            return "break"
         ruta = self.pestanas.actual()
         if ruta and ruta in self._editores:
             self._editores[ruta].seleccionar_todo()
+        return "break"
+
+    def _atajo_lateral(self, _evento=None):
+        self.marco.alternar("lateral")
+        return "break"
+
+    def _atajo_inferior(self, _evento=None):
+        if self.marco.vista_actual() != "codigo":
+            return "break"
+        self.marco.alternar("inferior")
         return "break"
 
     def _ejecutar_atajo_widget(self, tecla: str) -> str:
@@ -254,11 +339,18 @@ class App:
         elif tecla == "s":
             self.guardar_actual()
         elif tecla == "a":
-            self._atajo_seleccionar_todo()
+            if self.marco.vista_actual() == "codigo":
+                self._atajo_seleccionar_todo()
         elif tecla == "w":
-            ruta = self.pestanas.actual()
-            if ruta:
-                self.al_cerrar_pestana(ruta)
+            if self.marco.vista_actual() == "codigo":
+                ruta = self.pestanas.actual()
+                if ruta:
+                    self.al_cerrar_pestana(ruta)
+        elif tecla == "b":
+            self.marco.alternar("lateral")
+        elif tecla == "j":
+            if self.marco.vista_actual() == "codigo":
+                self.marco.alternar("inferior")
         return "break"
 
     def _estado(self, texto: str) -> None:
@@ -266,15 +358,6 @@ class App:
             self.lbl_mensaje.configure(text=texto)
         except Exception as e:
             logging.debug("Error de interfaz registrado: %s", e)
-
-    def _accion_inicio(self) -> None:
-        self._estado("Inicio: abre una carpeta para comenzar.")
-
-    def _accion_proyecto(self) -> None:
-        if self.raiz_proyecto:
-            self._estado("Proyecto actual: %s" % self.raiz_proyecto)
-        else:
-            self.abrir_carpeta_dialogo()
 
     def _log_consola(self, mensaje: str) -> None:
         try:
@@ -339,6 +422,8 @@ class App:
         self.raiz_proyecto = validada
         self.lbl_proyecto.configure(text=os.path.basename(validada))
         self._estado("Carpeta abierta.")
+        if self.marco.vista_actual() != "codigo":
+            self.marco.cambiar_vista("codigo")
         return True
 
     def _cerrar_todas_las_pestanas(self) -> bool:
@@ -385,6 +470,8 @@ class App:
         if not self.raiz_proyecto:
             self._mostrar_error("Sin proyecto", "Primero abre una carpeta de proyecto.")
             return
+        if self.marco.vista_actual() != "codigo":
+            self.marco.cambiar_vista("codigo")
         if self.pestanas.tiene(ruta_rel):
             self.pestanas.seleccionar(ruta_rel)
             return

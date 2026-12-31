@@ -98,14 +98,10 @@ def _hijos(w):
 def test_ventana_minima_secciones_deshabilitadas_y_bombeo(app):
     aplicacion, _doble, _tmp = app
     assert aplicacion.root.minsize() == (1024, 600)
-    etiquetas = {id(w): str(w.cget("text")) for w in _hijos(aplicacion.root)
-                 if isinstance(w, tk.Button)}
-    for nombre in ("BD", "Red", "Historial", "Ajustes"):
-        coincidencia = [w for w in _hijos(aplicacion.root)
-                        if isinstance(w, tk.Button) and str(w.cget("text")) == nombre]
-        assert coincidencia and str(coincidencia[0].cget("state")) == "disabled"
+    # Los 5 iconos de vista existen y "Abrir carpeta" sigue disponible en el lateral de código.
+    assert set(aplicacion.marco._iconos.keys()) == {"inicio", "codigo", "bd", "red", "ajustes"}
     assert any(isinstance(w, tk.Button) and str(w.cget("text")) == "Abrir carpeta"
-               for w in _hijos(aplicacion.root))
+               for w in _hijos(aplicacion._laterales["codigo"]))
     aplicacion._bombear()
     assert aplicacion._after_bombeo is not None
     aplicacion._cancelar_bombeo()

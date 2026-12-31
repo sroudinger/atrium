@@ -91,3 +91,26 @@ class Marco:
 
 ## 12. Al terminar
 Los tres comandos de AGENTS.md, commit "R1: marco y paneles", sin push. Informe: archivos, pruebas cambiadas y por qué, salida de pytest, saltadas y lo no verificado.
+
+## Aclaraciones
+Estas respuestas prevalecen sobre los documentos 04 y 07 donde difieran.
+
+1. Este paso sustituye a doc 04 §3: sin diálogo de nombre ni botones de sala; vista inicial `codigo`, vista `inicio` provisional con solo "Abrir carpeta".
+2. La paleta de §2 sustituye a la de doc 04 §1; `scripts/contraste.py` se actualiza con los nuevos fondos.
+3. Mensaje de commit: `"R1: marco y paneles"`.
+4. `Marco` construye estructura, cabecera, iconos, contexto y barra de estado, y expone sus contenedores; `App` instala `Explorador`, `Pestanas`, `EditorArchivo` y `consola`; `paneles.py` crea los textos provisionales.
+5. "Abrir carpeta" aparece en el centro de `inicio` y siempre en el lateral de `codigo`.
+6. "Sin sala", "ID: —" y "Buscar (próximamente)" son textos fijos; no se calcula el ID real.
+7. Tooltip: `Toplevel` con `overrideredirect` a los 500 ms; se cancela y destruye al salir, hacer clic o destruir el botón. Foco visible: rectángulo ACENTO de 1 px dentro del Canvas.
+8. "Ajustes" queda fijo abajo en la columna de iconos.
+9. `App(..., ancho_inicial: Optional[int] = None)`. Ancho = `ancho_inicial` o `min(1200, ancho de pantalla)`; alto = `min(720, alto de pantalla - 80)`, nunca menor de 600. Sala oculta si ancho < 1200. Las pruebas pasan 1024 y 1280.
+10. Predeterminados `"lateral": True`, `"inferior": True`, `"sala": null`. `"sala"` sigue en `null` hasta que el usuario la alterne; solo se guarda cuando el usuario alterna un panel.
+11. Mismo patrón de atajos (`bind_all` + enlace en `tk.Text` con `"break"`), añadiendo b/B/j/J en ambos sitios. Ctrl+O fuera de `codigo` abre carpeta y pasa a `codigo`; si se cancela, la vista no cambia.
+12. Se muestra un grupo contiguo de pestañas que incluya la activa, medido con `winfo_reqwidth`, cada una con su `×`. `»` lista todas y al elegir selecciona. Recalcular al abrir, cerrar, seleccionar, marcar sucia y en `<Configure>`, sin recursión.
+13. Todas las pestañas con nombre repetido usan `nombre (carpeta)` con la carpeta padre inmediata; si aún coinciden, la ruta relativa del padre; en la raíz, `nombre (raíz)`.
+14. El botón "Actualizar" va en la cabecera del explorador. Solo "Actualizar" conserva carpetas abiertas y selección; al abrir otro proyecto no.
+15. Barra de estado: "Voz: sin conexión" sustituye a `lbl_conexion` ("Local") y se añade "Sin nodos"; se conservan `lbl_mensaje`, `lbl_autoguardado`, `lbl_cursor` y el mensaje inicial "Listo.".
+16. `alternar(panel)` con nombre no válido lanza `ValueError`; `estado_paneles()` devuelve `{"lateral": bool, "inferior": bool, "sala": bool}`.
+17. Pestaña "Consola" seleccionada por defecto; "Problemas" y "Sincronización" son pulsables y muestran su texto provisional; `_log_consola` no cambia.
+18. Regla `bd=0` y `highlightthickness=0` para widgets `tk` y vía estilos `ttk`. Usar `grid` en los contenedores que se ocultan; dentro de los componentes puede seguir `pack`, sin mezclar `pack` y `grid` en el mismo contenedor.
+19. `dibujar(canvas, nombre, color)` centra el icono de 24×24 dentro del Canvas de 48×48 (offset 12, 12).

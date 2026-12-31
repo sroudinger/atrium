@@ -1,7 +1,7 @@
 """Contraste WCAG 2.x de los pares texto/fondo que la interfaz usa de verdad."""
 import sys
 
-FONDOS = ("#181A1F", "#22252C", "#2A2E37")
+FONDOS = ("#101820", "#141D27", "#1B2632")
 TEXTOS = {"texto": "#E5E7EB", "atenuado": "#9AA4B2", "acento": "#38BDF8",
           "ok": "#4EC9B0", "aviso": "#F59E0B", "error": "#F87171"}
 PARES = [(t, f) for t in TEXTOS.values() for f in FONDOS] + [("#FFFFFF", "#0070BB")]

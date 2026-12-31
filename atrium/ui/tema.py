@@ -5,14 +5,14 @@ import sys
 try:
     from scripts.contraste import FONDOS, TEXTOS
 except Exception:
-    FONDOS = ("#181A1F", "#22252C", "#2A2E37")
+    FONDOS = ("#101820", "#141D27", "#1B2632")
     TEXTOS = {"texto": "#E5E7EB", "atenuado": "#9AA4B2", "acento": "#38BDF8",
               "ok": "#4EC9B0", "aviso": "#F59E0B", "error": "#F87171"}
 
-FONDO = "#181A1F"
-LATERAL = "#22252C"
-ELEVADO = "#2A2E37"
-BORDE = "#323741"
+FONDO = "#101820"
+LATERAL = "#141D27"
+ELEVADO = "#1B2632"
+BORDE = "#2B3A4A"
 PRIMARIO = "#0070BB"
 ACENTO = TEXTOS.get("acento", "#38BDF8")
 OK = TEXTOS.get("ok", "#4EC9B0")

@@ -133,7 +133,7 @@ class EditorArchivo:
     def _instalar_atajos(self) -> None:
         # El enlace en el widget corre antes que el de clase Text (Ctrl+O inserta \n)
         # y devuelve "break" para que bind_all no ejecute la acción dos veces.
-        for letra in ("o", "O", "s", "S", "a", "A", "w", "W"):
+        for letra in ("o", "O", "s", "S", "a", "A", "w", "W", "b", "B", "j", "J"):
             self.texto.bind("<Control-%s>" % letra,
                             lambda _e, l=letra.lower(): self._al_atajo(l))
 
