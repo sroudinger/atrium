@@ -9,7 +9,7 @@ from typing import Callable, Dict, Optional
 from atrium.nucleo import config
 from atrium.nucleo import proyecto
 from atrium.nucleo import rutas
-from atrium.ui import dialogos, editor as editor_ui, paneles, tema
+from atrium.ui import dialogos, editor as editor_ui, paneles, recursos, tema
 from atrium.ui.explorador import Explorador
 from atrium.ui.marco import Marco
 from atrium.ui.pestanas import Pestanas
@@ -155,6 +155,7 @@ class App:
         self.root.minsize(1024, 600)
         self.root.configure(bg=tema.FONDO)
         tema.aplicar(self.root)
+        recursos.aplicar_icono(self.root)
         self.root.protocol("WM_DELETE_WINDOW", self.al_cerrar_ventana)
         self._instalar_report_callback()
 

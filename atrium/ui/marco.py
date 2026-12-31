@@ -3,7 +3,7 @@ import logging
 import tkinter as tk
 from typing import Callable, Dict, Optional
 
-from atrium.ui import iconos, tema
+from atrium.ui import iconos, recursos, tema
 
 VISTAS = ("inicio", "codigo", "bd", "red", "ajustes")
 NOMBRES = {
@@ -90,6 +90,18 @@ class Marco:
         return tk.Label(master, text=texto, bg=bg, fg=fg, **valores)
 
     def _construir_cabecera(self) -> None:
+        self._icono_cabecera = None
+        try:
+            ruta = recursos.ruta_recurso("icono_24.png")
+            self._icono_cabecera = tk.PhotoImage(master=self.root, file=ruta)
+            tk.Label(self._cabecera, image=self._icono_cabecera, bg=tema.ELEVADO,
+                     bd=0, highlightthickness=0).pack(side="left", padx=(12, 0), pady=8)
+        except tk.TclError:
+            logging.warning("No se pudo cargar el icono de cabecera: %s", ruta)
+            self._icono_cabecera = None
+        except OSError:
+            logging.warning("No se pudo leer el icono de cabecera: %s", ruta)
+            self._icono_cabecera = None
         self._etiqueta(self._cabecera, "Atrium", tema.ELEVADO, tema.TEXTO,
                        font=(tema.fuente_ui()[0], 13, "bold")).pack(side="left", padx=12)
         self._etiqueta(self._cabecera, "Sin sala", tema.ELEVADO,

@@ -41,7 +41,7 @@ SQLite local y PostgreSQL (`pg8000`), editor SQL, resultados en `Treeview`. **Pr
 ### T11 · SQLite compartida
 `bd.*`. **Pruebas:** las de referencia + invitado sin permiso, y revocación en caliente.
 ### T12 · Empaquetado temprano
-`atrium.spec` (`onedir`, `--windowed`, datos de `customtkinter`, DLL de `sounddevice`, `runtime/python`, UCRT), script de construcción en Windows y en Linux. **Hecho:** corre en Windows 7 limpio y en un Linux limpio.
+`atrium.spec` (`onedir`, `--windowed`, datos de `customtkinter`, DLL de `sounddevice`, `runtime/python`, UCRT, recursos de `atrium/recursos`), script de construcción en Windows y en Linux. **Hecho:** corre en Windows 7 limpio y en un Linux limpio.
 
 ## Semana 3
 ### T13 · Voz
