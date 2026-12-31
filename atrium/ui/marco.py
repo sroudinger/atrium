@@ -162,13 +162,11 @@ class Marco:
         cuerpo.grid_rowconfigure(0, weight=1)
 
         barra_iconos = self._frame(cuerpo, bg=tema.LATERAL)
-        barra_iconos.grid(row=0, column=0, sticky="ns")
-        barra_iconos.grid_propagate(False)
+        barra_iconos.grid(row=0, column=0, sticky="nsew")
         self._construir_iconos(barra_iconos)
         self._separador(cuerpo).grid(row=0, column=1, sticky="ns")
 
         self.lateral = self._frame(cuerpo, bg=tema.LATERAL)
-        self.lateral.grid_propagate(False)
         self._sep_lateral = self._separador(cuerpo)
         self.centro = self._frame(cuerpo, bg=tema.FONDO)
         self.centro.grid(row=0, column=4, sticky="nsew")
@@ -178,10 +176,8 @@ class Marco:
         self.centro.grid_columnconfigure(0, weight=1)
         self._sep_inferior = self._separador(self.centro, horizontal=True)
         self.inferior = self._frame(self.centro, bg=tema.ELEVADO)
-        self.inferior.grid_propagate(False)
         self._sep_sala = self._separador(cuerpo)
         self.sala = self._frame(cuerpo, bg=tema.LATERAL)
-        self.sala.grid_propagate(False)
 
     def _construir_iconos(self, barra: tk.Frame) -> None:
         barra.grid_rowconfigure(0, weight=1)
@@ -318,20 +314,20 @@ class Marco:
 
     def _aplicar_paneles(self) -> None:
         if self._visible["lateral"]:
-            self.lateral.grid(row=0, column=2, sticky="ns")
+            self.lateral.grid(row=0, column=2, sticky="nsew")
             self._sep_lateral.grid(row=0, column=3, sticky="ns")
         else:
             self.lateral.grid_remove()
             self._sep_lateral.grid_remove()
         if self._visible["inferior"] and self._vista == "codigo":
             self._sep_inferior.grid(row=1, column=0, sticky="ew")
-            self.inferior.grid(row=2, column=0, sticky="ew")
+            self.inferior.grid(row=2, column=0, sticky="nsew")
         else:
             self._sep_inferior.grid_remove()
             self.inferior.grid_remove()
         if self._visible["sala"]:
             self._sep_sala.grid(row=0, column=5, sticky="ns")
-            self.sala.grid(row=0, column=6, sticky="ns")
+            self.sala.grid(row=0, column=6, sticky="nsew")
             self.boton_chat.configure(text="Ocultar chat")
         else:
             self._sep_sala.grid_remove()
